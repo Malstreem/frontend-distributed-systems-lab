@@ -1,0 +1,16 @@
+{
+  "name": "@fds/playwright",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs experiments on real pages. The main developer-facing API.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "dependencies": {
+    "@fds/browser": "workspace:*",
+    "@fds/core": "workspace:*"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.65.0"
+  }
+}
