@@ -7,6 +7,7 @@ import type {
   NodeAction,
   NodeEffects,
   NodeId,
+  TimerId,
 } from './protocol.js';
 import type { NodeHost, TransportGuarantees } from './types.js';
 
@@ -16,10 +17,18 @@ export interface MemoryChannel {
   close(): void;
 }
 
+export interface MemoryTimer {
+  /** Does nothing once the timer has fired, like `clearTimeout`. */
+  clear(): void;
+}
+
 export interface MemoryNodeContext {
   readonly node: NodeId;
   open(channel: string, onMessage: (message: Json) => void): MemoryChannel;
-  /** Runs work outside any step, the way a timer callback would. */
+  /** Virtual time of the current step. */
+  now(): number;
+  setTimer(work: () => void, delayMs: number): MemoryTimer;
+  /** Runs work outside any step, the way a network callback would. */
   defer(work: () => void): void;
 }
 
@@ -49,7 +58,9 @@ export function createMemoryHost(
   const apps = new Map<NodeId, MemoryApp>();
   const endpoints = new Map<EndpointId, Endpoint>();
   const counters = new Map<string, number>();
+  const timers = new Map<TimerId, { readonly node: NodeId; readonly work: () => void }>();
   const deferred: (() => void)[] = [];
+  let now = 0;
   /** Actions of the current step. */
   let actions: NodeAction[] = [];
 
@@ -96,6 +107,17 @@ export function createMemoryHost(
     };
   };
 
+  const setTimer = (node: NodeId, work: () => void, delayMs: number): MemoryTimer => {
+    const id = nextId(`${node}/t`);
+    timers.set(id, { node, work });
+    actions.push({ type: 'timer-set', timer: { id, node, delayMs } });
+    return {
+      clear() {
+        if (timers.delete(id)) actions.push({ type: 'timer-clear', timer: id });
+      },
+    };
+  };
+
   const app = (node: NodeId): MemoryApp => {
     const found = apps.get(node);
     if (!found) throw new Error(`Node ${node} is not running`);
@@ -120,6 +142,8 @@ export function createMemoryHost(
         const context: MemoryNodeContext = {
           node,
           open: (channel, onMessage) => open(node, channel, onMessage),
+          now: () => now,
+          setTimer: (work, delayMs) => setTimer(node, work, delayMs),
           defer: (work) => deferred.push(work),
         };
         apps.set(node, createApp(context));
@@ -127,7 +151,8 @@ export function createMemoryHost(
       if (!apps.has(node)) throw new Error(`${node} failed to start: ${error}`);
       return effects;
     },
-    async invoke(node, op, args) {
+    async invoke(node, op, args, nowMs) {
+      now = nowMs;
       const run = app(node).ops[op];
       if (!run) throw new Error(`Unknown operation: ${op}`);
       const { result, error, effects } = step(() => run(args));
@@ -137,11 +162,20 @@ export function createMemoryHost(
         effects,
       };
     },
-    async deliver(to, msgId, { keep }) {
+    async deliver(to, msgId, { keep, nowMs }) {
+      now = nowMs;
       const { endpoint, message } = held(to, msgId);
       if (!keep) endpoint.inbox.delete(msgId);
       const { effects, error } = step(() => endpoint.onMessage(snapshot(message)));
       return [...effects, ...uncaught(endpoint.node, error)];
+    },
+    async fire(id, nowMs) {
+      now = nowMs;
+      const timer = timers.get(id);
+      if (!timer) throw new Error(`${id} is not waiting`);
+      timers.delete(id);
+      const { effects, error } = step(timer.work);
+      return [...effects, ...uncaught(timer.node, error)];
     },
     async discard(to, msgId) {
       held(to, msgId).endpoint.inbox.delete(msgId);
@@ -154,6 +188,7 @@ export function createMemoryHost(
       for (const endpoint of [...endpoints.values()]) {
         if (endpoint.node === node) endpoints.delete(endpoint.id);
       }
+      for (const [id, timer] of [...timers]) if (timer.node === node) timers.delete(id);
     },
     async quiet() {
       const { effects } = step(() => {

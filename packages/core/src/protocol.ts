@@ -7,6 +7,7 @@ export const PROTOCOL_VERSION = 1;
 export type NodeId = string;
 export type EndpointId = string;
 export type MessageId = string;
+export type TimerId = string;
 
 export type Json =
   null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -25,6 +26,13 @@ export interface EndpointRecord {
   readonly channel: string;
 }
 
+export interface TimerRecord {
+  /** Never reused, so each run of an interval is a timer of its own. */
+  readonly id: TimerId;
+  readonly node: NodeId;
+  readonly delayMs: number;
+}
+
 export type NodeAction = {
   /** The action did not result from the step being run, so its timing is uncontrolled. */
   readonly stray?: boolean;
@@ -32,6 +40,9 @@ export type NodeAction = {
   | { readonly type: 'send'; readonly send: SendRecord }
   | { readonly type: 'open'; readonly endpoint: EndpointRecord }
   | { readonly type: 'close'; readonly endpoint: EndpointId }
+  | { readonly type: 'timer-set'; readonly timer: TimerRecord }
+  /** Reported only for a timer that was still waiting. */
+  | { readonly type: 'timer-clear'; readonly timer: TimerId }
   /** An uncaught application error. */
   | { readonly type: 'error'; readonly node: NodeId; readonly message: string }
   /** Something the framework can see but not control, such as a worker. */

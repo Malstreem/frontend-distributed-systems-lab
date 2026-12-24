@@ -136,6 +136,11 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep);
     },
 
+    // The browser runtime does not report timers yet, see docs/architecture/TIMERS.md.
+    async fire(timer) {
+      throw new Error(`Timers in pages are not supported yet: ${timer}`);
+    },
+
     async discard(to, msgId) {
       await command(find(nodeOf(to)), 'discard', to, msgId);
     },
