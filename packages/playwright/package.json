@@ -6,11 +6,28 @@
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "test": "playwright test"
+  },
   "dependencies": {
     "@fds/browser": "workspace:*",
     "@fds/core": "workspace:*"
   },
   "peerDependencies": {
     "@playwright/test": "^1.65.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.0"
   }
 }
