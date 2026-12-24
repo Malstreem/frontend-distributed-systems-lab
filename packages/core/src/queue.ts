@@ -22,6 +22,10 @@ export class EventQueue<T> {
     heap[i] = entry;
   }
 
+  peek(): { readonly dueMs: number; readonly item: T } | undefined {
+    return this.#heap[0];
+  }
+
   pop(): { readonly dueMs: number; readonly item: T } | undefined {
     const heap = this.#heap;
     const top = heap[0];

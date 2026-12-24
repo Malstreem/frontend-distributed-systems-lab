@@ -1,4 +1,12 @@
-import type { EndpointId, Json, MessageId, NodeEffects, NodeId, OpOutcome } from './protocol.js';
+import type {
+  EndpointId,
+  Json,
+  MessageId,
+  NodeEffects,
+  NodeId,
+  OpOutcome,
+  TimerId,
+} from './protocol.js';
 
 /** Independent stream derived from the seed and a label. */
 export interface Rng {
@@ -56,7 +64,9 @@ export interface TransportGuarantees {
 
 /**
  * Runs the nodes. A rejected promise means the infrastructure broke, never that the
- * application misbehaved. Wall-clock timeouts are the host's job: core has no timers.
+ * application misbehaved. Wall-clock timeouts are the host's job: core cannot wait.
+ *
+ * `nowMs` is the virtual time of a step. A node's clock stands still between steps.
  */
 export interface NodeHost {
   readonly guarantees: TransportGuarantees;
@@ -67,13 +77,16 @@ export interface NodeHost {
     node: NodeId,
     op: string,
     args: Json,
+    nowMs: number,
   ): Promise<{ readonly outcome: OpOutcome; readonly effects: NodeEffects }>;
   /** `keep` retains the held message because another copy is still to be delivered. */
   deliver(
     to: EndpointId,
     msgId: MessageId,
-    options: { readonly keep: boolean },
+    options: { readonly keep: boolean; readonly nowMs: number },
   ): Promise<NodeEffects>;
+  /** Runs the callback of a waiting timer as a complete step. */
+  fire(timer: TimerId, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): Promise<void>;
   observe(node: NodeId): Promise<Json>;
   /** Also called for a node whose `start` rejected. */
@@ -119,8 +132,15 @@ export interface Experiment {
   /** Applied in order, each transforming the previous rule's verdict. */
   readonly faults: readonly FaultRule[];
   readonly settle?: { readonly op: string; readonly rounds: number };
+  /** How long timers keep firing, since an app that polls never finishes by itself. */
+  readonly timers?: {
+    /** Virtual time after the last planned operation, with faults active. Default 5,000. */
+    readonly runForMs?: number;
+    /** Virtual time after the `settle` rounds, without faults. Default 5,000. */
+    readonly settleForMs?: number;
+  };
   readonly invariants: readonly Invariant[];
-  /** Operations, deliveries and strays allowed before giving up. Default 10,000. */
+  /** Operations, deliveries, timers and strays allowed before giving up. Default 10,000. */
   readonly maxSteps?: number;
   /** Lets a run pass even though nodes acted outside controlled steps. Default false. */
   readonly allowStrays?: boolean;
@@ -135,11 +155,19 @@ export interface Violation {
   readonly seq: number;
 }
 
+export interface WaitingTimer {
+  readonly timer: TimerId;
+  readonly node: NodeId;
+  readonly dueMs: number;
+}
+
 export interface RunResult {
   readonly verdict: RunVerdict;
   readonly violations: readonly Violation[];
   /** Why control was lost, or what broke. */
   readonly problems: readonly string[];
+  /** Timers that had not fired when the run ended, earliest first. */
+  readonly waitingTimers: readonly WaitingTimer[];
   readonly trace: Trace;
 }
 
@@ -164,6 +192,9 @@ export type TraceEventType =
   | 'message.received'
   | 'message.undeliverable'
   | 'message.stray'
+  | 'timer.set'
+  | 'timer.cleared'
+  | 'timer.fired'
   | 'state.changed'
   | 'invariant.violated';
 

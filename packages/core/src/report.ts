@@ -7,16 +7,18 @@ const CONTEXT_EVENTS = 8;
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
 export function formatReport(
-  { verdict, violations, problems, trace }: RunResult,
+  { verdict, violations, problems, waitingTimers, trace }: RunResult,
   options: { readonly traceFile?: string } = {},
 ): string {
   const { experiment, seed, config } = trace.header;
   const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
   const nodes = (config as { nodes?: readonly string[] } | null)?.nodes?.length ?? 0;
+  const fired = count('timer.fired');
   const lines = [
     `${verdict.toUpperCase()}  ${experiment}  seed=${seed}`,
     `  ${nodes} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
-      `${count('message.dropped')} drops, ${count('message.duplicated')} duplications`,
+      `${count('message.dropped')} drops, ${count('message.duplicated')} duplications` +
+      (fired > 0 ? `, ${fired} timers fired` : ''),
   ];
   for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
   if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
@@ -24,6 +26,15 @@ export function formatReport(
   const unnatural = trace.events.filter((e) => field(e, 'exceedsTransport') === true).length;
   if (unnatural > 0) {
     lines.push('', `  ${unnatural} injected faults go beyond what this transport normally does.`);
+  }
+
+  const [next] = waitingTimers;
+  if (next) {
+    lines.push(
+      '',
+      `  Timers still waiting at the end: ${waitingTimers.length}. ` +
+        `The next one was due at ${next.dueMs}ms on ${next.node}.`,
+    );
   }
 
   if (verdict !== 'passed') {
@@ -58,7 +69,7 @@ function isRoutine(event: TraceEvent): boolean {
   if (event.type === 'op.completed') {
     return (field(event, 'outcome') as { status: string }).status === 'ok';
   }
-  return event.type === 'phase.entered' || event.type === 'node.stopped';
+  return ['phase.entered', 'node.stopped', 'timer.set', 'timer.cleared'].includes(event.type);
 }
 
 function formatEvent(event: TraceEvent): string {
@@ -90,6 +101,11 @@ function describe(event: TraceEvent): string {
     case 'message.received':
     case 'message.undeliverable':
       return `${field(event, 'msgId')}${because}`;
+    case 'timer.set':
+      return `${field(event, 'timer')} +${field(event, 'delayMs')}ms`;
+    case 'timer.cleared':
+    case 'timer.fired':
+      return String(field(event, 'timer'));
     case 'state.changed':
       return stableStringify(field(event, 'state') ?? null);
     default:

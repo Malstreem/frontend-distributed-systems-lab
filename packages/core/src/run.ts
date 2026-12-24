@@ -10,6 +10,7 @@ import {
   type NodeEffects,
   type NodeId,
   type SendRecord,
+  type TimerId,
 } from './protocol.js';
 import { EventQueue } from './queue.js';
 import { createRng } from './rng.js';
@@ -25,9 +26,11 @@ import type {
   RunVerdict,
   TraceEventType,
   Violation,
+  WaitingTimer,
 } from './types.js';
 
 const DEFAULT_MAX_STEPS = 10_000;
+const DEFAULT_TIMER_MS = 5_000;
 
 type Step =
   | { readonly type: 'op'; readonly op: PlannedOp }
@@ -37,7 +40,13 @@ type Step =
       readonly to: EndpointRecord;
       /** `seq` of the `message.scheduled` event. */
       readonly scheduled: number;
-    };
+    }
+  | { readonly type: 'timer'; readonly id: TimerId };
+
+interface Timer extends WaitingTimer {
+  /** `seq` of the `timer.set` event. */
+  readonly set: number;
+}
 
 /** Messages from one node to one endpoint. */
 interface Lane {
@@ -64,6 +73,8 @@ class Run {
   readonly #lanes = new Map<string, Lane>();
   /** Deliveries still queued, by endpoint and message. */
   readonly #copies = new Map<string, number>();
+  /** Timers set but not yet fired or cleared. */
+  readonly #timers = new Map<TimerId, Timer>();
   /** Dropped messages the host is still holding. */
   readonly #discards: { readonly msgId: MessageId; readonly to: EndpointId }[] = [];
 
@@ -119,6 +130,9 @@ class Run {
       verdict,
       violations: this.#violations,
       problems: this.#problems,
+      waitingTimers: [...this.#timers.values()]
+        .map(({ timer, node, dueMs }) => ({ timer, node, dueMs }))
+        .sort((a, b) => a.dueMs - b.dueMs),
       trace: this.#recorder.finish({ experiment: name, seed, config, environment }),
     };
   }
@@ -126,7 +140,7 @@ class Run {
   // ---- Lifecycle --------------------------------------------------------------
 
   async #drive(plan: readonly PlannedOp[], started: NodeId[]): Promise<void> {
-    const { nodes, settle } = this.#experiment;
+    const { nodes, settle, timers } = this.#experiment;
 
     this.#enter('booting');
     for (const node of nodes) {
@@ -140,7 +154,9 @@ class Run {
     this.#enter('running');
     this.#faultsActive = true;
     for (const op of plan) this.#queue.push(op.atMs, { type: 'op', op });
-    let completed = this.#holds('always') && (await this.#drain());
+    const lastOpMs = plan.reduce((last, { atMs }) => Math.max(last, atMs), 0);
+    const runUntilMs = lastOpMs + (timers?.runForMs ?? DEFAULT_TIMER_MS);
+    let completed = this.#holds('always') && (await this.#drain(runUntilMs));
 
     if (completed) {
       this.#enter('settling');
@@ -150,7 +166,11 @@ class Run {
           const op = { atMs: this.#nowMs, node, op: settle!.op };
           this.#queue.push(op.atMs, { type: 'op', op });
         }
-        completed = await this.#drain();
+        completed = await this.#drain(this.#nowMs, { deliverAll: true });
+      }
+      if (completed && this.#timers.size > 0) {
+        const untilMs = this.#nowMs + (timers?.settleForMs ?? DEFAULT_TIMER_MS);
+        completed = await this.#drain(untilMs, { deliverAll: true });
       }
     }
 
@@ -159,11 +179,19 @@ class Run {
     if (completed) this.#holds('final');
   }
 
-  /** Runs steps until nothing is left. Returns false if the run must stop early. */
-  async #drain(): Promise<boolean> {
+  /**
+   * Runs steps until nothing is left but timers due after `untilMs`. With `deliverAll`, those
+   * fire too while messages are still under way. Returns false if the run must stop early.
+   */
+  async #drain(untilMs: number, { deliverAll = false } = {}): Promise<boolean> {
     for (;;) {
-      const next = this.#queue.pop();
-      if (next === undefined) {
+      const next = this.#next();
+      const finished =
+        next === undefined ||
+        (next.item.type === 'timer' &&
+          next.dueMs > untilMs &&
+          !(deliverAll && this.#copies.size > 0));
+      if (finished) {
         const active = await this.#checkQuiet();
         if (!this.#holds('always')) return false;
         if (!active) return true;
@@ -172,13 +200,25 @@ class Run {
         this.#loseControl(`Stopped after ${this.#maxSteps} steps`, 'budget');
         return false;
       }
-      if (next === undefined) continue;
+      if (finished) continue;
+      this.#queue.pop();
       // Strays are scheduled at the current time, so the clock never runs backwards.
       this.#nowMs = next.dueMs;
       const step = next.item;
-      await (step.type === 'op' ? this.#invoke(step.op) : this.#deliver(step));
+      if (step.type === 'op') await this.#invoke(step.op);
+      else if (step.type === 'delivery') await this.#deliver(step);
+      else await this.#fire(this.#timers.get(step.id)!);
       await this.#flushDiscards();
       if (!this.#holds('always')) return false;
+    }
+  }
+
+  /** The next step. Skips cleared timers, which must not move the clock. */
+  #next(): ReturnType<EventQueue<Step>['peek']> {
+    for (;;) {
+      const next = this.#queue.peek();
+      if (next?.item.type !== 'timer' || this.#timers.has(next.item.id)) return next;
+      this.#queue.pop();
     }
   }
 
@@ -196,7 +236,7 @@ class Run {
     const { node, op: name, args = null } = op;
     this.#steps++;
     const cause = this.#record('op.invoked', { op: name, args }, { node });
-    const { outcome, effects } = await this.#host.invoke(node, name, args);
+    const { outcome, effects } = await this.#host.invoke(node, name, args, this.#nowMs);
     this.#apply(effects, cause);
     this.#ops.push({ ...op, atMs: this.#nowMs, outcome });
     this.#record('op.completed', { op: name, outcome }, { node, cause });
@@ -217,8 +257,18 @@ class Run {
     }
     this.#steps++;
     const cause = this.#record('message.received', data, origin);
-    this.#apply(await this.#host.deliver(to.id, msgId, { keep: remaining > 0 }), cause);
+    const options = { keep: remaining > 0, nowMs: this.#nowMs };
+    this.#apply(await this.#host.deliver(to.id, msgId, options), cause);
     await this.#observe(to.node, cause);
+  }
+
+  async #fire({ timer, node, set }: Timer): Promise<void> {
+    this.#steps++;
+    const cause = this.#record('timer.fired', { timer }, { node, cause: set });
+    this.#apply(await this.#host.fire(timer, this.#nowMs), cause);
+    // Only now, because the reply may report that a stray had already cleared it.
+    this.#timers.delete(timer);
+    await this.#observe(node, cause);
   }
 
   #apply(effects: NodeEffects, cause?: number): void {
@@ -250,6 +300,23 @@ class Run {
         this.#endpoints.delete(endpoint.id);
         this.#record('endpoint.closed', { endpoint: endpoint.id, stray }, origin(endpoint.node));
         return endpoint.node;
+      }
+      case 'timer-set': {
+        const { id, node, delayMs } = action.timer;
+        if (this.#timers.has(id)) throw new Error(`Timer reused: ${id}`);
+        requireWhole(`The delay of timer ${id}`, delayMs);
+        const dueMs = this.#nowMs + delayMs;
+        const set = this.#record('timer.set', { timer: id, delayMs, stray }, origin(node));
+        this.#timers.set(id, { timer: id, node, dueMs, set });
+        this.#queue.push(dueMs, { type: 'timer', id });
+        return node;
+      }
+      case 'timer-clear': {
+        const timer = this.#timers.get(action.timer);
+        if (!timer) throw new Error(`Host reported an unknown timer: ${action.timer}`);
+        this.#timers.delete(timer.timer);
+        this.#record('timer.cleared', { timer: timer.timer, stray }, origin(timer.node));
+        return timer.node;
       }
       case 'error': {
         const { node, message } = action;
@@ -373,10 +440,12 @@ class Run {
 
   /** Validates the experiment and expands its workload. */
   #plan(): readonly PlannedOp[] {
-    const { seed, nodes, workload, faults, settle } = this.#experiment;
+    const { seed, nodes, workload, faults, settle, timers } = this.#experiment;
     requireWhole('seed', seed, Number.MIN_SAFE_INTEGER);
     requireWhole('maxSteps', this.#maxSteps, 1);
     if (settle) requireWhole('settle.rounds', settle.rounds);
+    requireWhole('timers.runForMs', timers?.runForMs ?? 0);
+    requireWhole('timers.settleForMs', timers?.settleForMs ?? 0);
     if (nodes.length === 0) throw new Error('An experiment needs at least one node');
     if (new Set(nodes).size !== nodes.length) throw new Error('Node ids must be unique');
     for (const { window, match } of faults) {
@@ -403,7 +472,7 @@ class Run {
 
   /** Everything about the experiment that is data rather than code. */
   #describe(plan: readonly PlannedOp[]): Json {
-    const { name, seed, nodes, faults, settle, invariants, allowStrays } = this.#experiment;
+    const { name, seed, nodes, faults, settle, timers, invariants, allowStrays } = this.#experiment;
     return snapshot({
       name,
       seed,
@@ -416,6 +485,7 @@ class Run {
         window,
       })),
       settle,
+      timers,
       invariants: invariants.map((invariant) => invariant.name),
       maxSteps: this.#maxSteps,
       allowStrays: allowStrays ?? false,

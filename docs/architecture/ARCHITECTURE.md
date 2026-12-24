@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …) and [MVP.md](MVP.md) (first milestone).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone) and [TIMERS.md](TIMERS.md) (virtual timers, in progress).
 
 ## 1. Summary
 
@@ -138,7 +138,7 @@ A **stray** is anything a page does that no step caused: sending, opening or clo
 
 Strays arrive in wall-clock time, so before treating the queue as empty the coordinator waits a short real-time window (50 ms by default) for late ones. It then reads every node's state again, so a timer that changes state without sending anything is noticed too. Activity after that window is missed, and so is a timer that changes only state while a step is open.
 
-**Consequence to accept knowingly:** until timers are virtualised, apps that debounce or poll will be mostly inconclusive. That is the first thing to build after the MVP.
+**Consequence to accept knowingly:** until timers are virtualised, apps that debounce or poll will be mostly inconclusive. That is being built now, see [TIMERS.md](TIMERS.md).
 
 ## 8. Experiment lifecycle
 
@@ -318,6 +318,5 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **To settle with the next features**
 
-- **Q7.** For timers: our own shim, or Playwright's `page.clock`? Ours keeps `@fds/browser` independent and allows one shared virtual clock. Playwright's is maintained, but works per page.
 - **Q8.** How do several microfrontends in one page identify themselves: explicit registration, or a wrapped event bus per app?
 - **Q9.** Should the framework seed `Math.random` and `randomUUID`? Convenient, but it changes app behaviour under test.
