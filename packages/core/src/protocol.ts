@@ -1,0 +1,79 @@
+/**
+ * Contract shared by the coordinator and whatever runs the nodes.
+ * Kept free of engine code so the browser runtime can import it cheaply.
+ */
+export const PROTOCOL_VERSION = 1;
+
+export type NodeId = string;
+export type EndpointId = string;
+export type MessageId = string;
+
+export type Json =
+  null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
+
+export interface SendRecord {
+  readonly msgId: MessageId;
+  readonly from: EndpointId;
+  readonly channel: string;
+  /** Bounded, lossy JSON rendering, for reports only. */
+  readonly preview: Json;
+}
+
+export interface EndpointRecord {
+  readonly id: EndpointId;
+  readonly node: NodeId;
+  readonly channel: string;
+}
+
+export type NodeAction = {
+  /** The action did not result from the step being run, so its timing is uncontrolled. */
+  readonly stray?: boolean;
+} & (
+  | { readonly type: 'send'; readonly send: SendRecord }
+  | { readonly type: 'open'; readonly endpoint: EndpointRecord }
+  | { readonly type: 'close'; readonly endpoint: EndpointId }
+  /** An uncaught application error. */
+  | { readonly type: 'error'; readonly node: NodeId; readonly message: string }
+  /** Something the framework can see but not control, such as a worker. */
+  | { readonly type: 'unmanaged'; readonly node: NodeId; readonly what: string }
+);
+
+/** Everything a node did since its last reply, in order. */
+export type NodeEffects = readonly NodeAction[];
+
+/** `unknown`: the operation may or may not have taken effect, e.g. a timeout. */
+export type OpOutcome =
+  | { readonly status: 'ok'; readonly value?: Json }
+  | { readonly status: 'failed' | 'unknown'; readonly reason: string };
+
+// ---- Commands to a page -----------------------------------------------------------
+
+/** Name of the global through which the coordinator reaches the runtime in a page. */
+export const RUNTIME_GLOBAL = '__fds';
+
+/** Id of the step that is open from the moment the runtime is installed. */
+export const BOOT_STEP = 0;
+
+export interface RuntimeConfig {
+  readonly node: NodeId;
+  /** Separates experiments that share a browser context. */
+  readonly runId: string;
+  /** How long a message may take to arrive natively before the run is abandoned. */
+  readonly arrivalTimeoutMs: number;
+}
+
+/**
+ * Commands a page accepts. A command rejects when the framework lost track of the page,
+ * for example after a reload. Application errors are reported as actions instead.
+ */
+export interface NodeRuntime {
+  readonly version: number;
+  beginStep(step: number): void;
+  /** Waits until the page is quiet, then closes the step. */
+  endStep(step: number): Promise<NodeEffects>;
+  /** Dispatches one held message as a complete step. */
+  deliver(step: number, to: EndpointId, msgId: MessageId, keep: boolean): Promise<NodeEffects>;
+  discard(to: EndpointId, msgId: MessageId): void;
+  /** Reports what happened since the last step. */
+  takeActions(): NodeEffects;
+}

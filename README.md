@@ -2,7 +2,7 @@
 
 A testing framework for frontend apps that run in more than one place at once, such as several browser tabs that keep each other in sync. It lets a test decide when each message between tabs arrives, lose or delay some of them on purpose, check that the app still behaves, and replay any failure from a seed.
 
-> **Status: early development.** The first milestone works on real Chromium tabs, but **the code is not published here yet**. This repository currently contains the design documents only.
+> **Status: early development.** The first milestone works on real Chromium tabs, but **the code is still being added here**, one pull request at a time. Until that is finished, the design documents describe more than this repository contains.
 
 ## The problem
 

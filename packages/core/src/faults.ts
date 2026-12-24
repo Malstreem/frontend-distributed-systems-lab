@@ -1,0 +1,125 @@
+import { stableStringify } from './json.js';
+import { createRng } from './rng.js';
+import type { FaultContext, FaultPolicy, FaultRule, Link, Verdict } from './types.js';
+
+export const DELIVER_NOW: Verdict = { deliveries: [{ delayMs: 0 }], mayOvertake: false };
+
+/** Adds latency. Messages on one link still arrive in the order they were sent. */
+export function delay(params: { readonly minMs: number; readonly maxMs: number }): FaultPolicy {
+  const { minMs, maxMs } = params;
+  requireDelay('minMs', minMs);
+  requireDelay('maxMs', maxMs);
+  if (maxMs < minMs) throw new RangeError('maxMs must not be less than minMs');
+  return {
+    kind: 'delay',
+    params: { minMs, maxMs },
+    apply: (current, _context, rng) => ({
+      ...current,
+      deliveries: postpone(current, rng.int(minMs, maxMs)),
+    }),
+  };
+}
+
+/** Loses messages. */
+export function drop(params: { readonly probability: number }): FaultPolicy {
+  const { probability } = params;
+  requireProbability(probability);
+  return {
+    kind: 'drop',
+    params: { probability },
+    apply: (current, _context, rng) =>
+      rng.next() < probability ? { ...current, deliveries: [] } : current,
+  };
+}
+
+/** Delivers a second copy `gapMs` after the first. Has no effect on a dropped message. */
+export function duplicate(params: {
+  readonly probability: number;
+  readonly gapMs?: number;
+}): FaultPolicy {
+  const { probability, gapMs = 0 } = params;
+  requireProbability(probability);
+  requireDelay('gapMs', gapMs);
+  return {
+    kind: 'duplicate',
+    params: { probability, gapMs },
+    apply(current, _context, rng) {
+      const first = current.deliveries[0];
+      if (rng.next() >= probability || first === undefined) return current;
+      return {
+        ...current,
+        deliveries: [...current.deliveries, { delayMs: first.delayMs + gapMs }],
+      };
+    },
+  };
+}
+
+/** Holds a message back by up to `maxDelayMs` and lets later ones pass it. */
+export function reorder(params: {
+  readonly probability: number;
+  readonly maxDelayMs: number;
+}): FaultPolicy {
+  const { probability, maxDelayMs } = params;
+  requireProbability(probability);
+  requireDelay('maxDelayMs', maxDelayMs);
+  return {
+    kind: 'reorder',
+    params: { probability, maxDelayMs },
+    apply(current, _context, rng) {
+      if (rng.next() >= probability) return current;
+      return { deliveries: postpone(current, rng.int(0, maxDelayMs)), mayOvertake: true };
+    },
+  };
+}
+
+export interface Decision extends Verdict {
+  /** Rules that changed the outcome, as `<rule index>:<policy kind>`. */
+  readonly by: readonly string[];
+}
+
+/**
+ * Applies the rules in order. Each rule gets a stream of its own for each message, so adding
+ * a rule, or drawing more in one, never changes what another rule decides.
+ */
+export function decide(
+  rules: readonly FaultRule[],
+  seed: number,
+  lane: string,
+  context: FaultContext,
+): Decision {
+  let verdict = DELIVER_NOW;
+  const by: string[] = [];
+  rules.forEach((rule, i) => {
+    if (!applies(rule, context)) return;
+    const rng = createRng(seed, `fault/${i}/${lane}/${context.index}`);
+    const next = rule.policy.apply(verdict, context, rng);
+    for (const { delayMs } of next.deliveries) requireDelay(`${rule.policy.kind} delay`, delayMs);
+    if (stableStringify(next) !== stableStringify(verdict)) by.push(`${i}:${rule.policy.kind}`);
+    verdict = next;
+  });
+  return { ...verdict, by };
+}
+
+function applies(rule: FaultRule, { link, nowMs }: FaultContext): boolean {
+  const { match = {}, window } = rule;
+  if (window && (nowMs < window.fromMs || nowMs >= window.untilMs)) return false;
+  return (['from', 'to', 'channel'] satisfies (keyof Link)[]).every(
+    (field) => match[field] === undefined || match[field] === link[field],
+  );
+}
+
+function postpone(verdict: Verdict, byMs: number): Verdict['deliveries'] {
+  return verdict.deliveries.map(({ delayMs }) => ({ delayMs: delayMs + byMs }));
+}
+
+function requireProbability(value: number): void {
+  if (!(value >= 0 && value <= 1)) {
+    throw new RangeError(`probability must be between 0 and 1, got ${value}`);
+  }
+}
+
+function requireDelay(name: string, value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError(`${name} must be a whole number of milliseconds, got ${value}`);
+  }
+}
