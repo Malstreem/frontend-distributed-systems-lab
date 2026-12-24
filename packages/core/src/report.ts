@@ -1,0 +1,102 @@
+import { stableStringify } from './json.js';
+import type { Json } from './protocol.js';
+import type { TraceComparison } from './trace.js';
+import type { RunResult, TraceEvent } from './types.js';
+
+const CONTEXT_EVENTS = 8;
+
+/** Plain-text summary of a run: what went wrong, and what led up to it. */
+export function formatReport(
+  { verdict, violations, problems, trace }: RunResult,
+  options: { readonly traceFile?: string } = {},
+): string {
+  const { experiment, seed, config } = trace.header;
+  const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
+  const nodes = (config as { nodes?: readonly string[] } | null)?.nodes?.length ?? 0;
+  const lines = [
+    `${verdict.toUpperCase()}  ${experiment}  seed=${seed}`,
+    `  ${nodes} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
+      `${count('message.dropped')} drops, ${count('message.duplicated')} duplications`,
+  ];
+  for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
+  if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
+
+  const unnatural = trace.events.filter((e) => field(e, 'exceedsTransport') === true).length;
+  if (unnatural > 0) {
+    lines.push('', `  ${unnatural} injected faults go beyond what this transport normally does.`);
+  }
+
+  if (verdict !== 'passed') {
+    const end = violations[0]?.seq ?? trace.events.length;
+    const relevant = trace.events.slice(0, end).filter((event) => !isRoutine(event));
+    lines.push('', '  Leading up to it:');
+    for (const event of relevant.slice(-CONTEXT_EVENTS)) lines.push(`   ${formatEvent(event)}`);
+  }
+  lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
+  return lines.join('\n');
+}
+
+/** Describes the outcome of `compareTraces` in one or a few lines. */
+export function formatComparison(comparison: TraceComparison): string {
+  if (comparison.identical) return 'Replay is identical.';
+  const { at, expected, actual } = comparison;
+  if (at === 0) return 'Replay used a different configuration.';
+  const show = (event: TraceEvent | undefined) => (event ? formatEvent(event) : '(ended)');
+  return [
+    `Replay diverged at event ${at}.`,
+    `  recorded  ${show(expected)}`,
+    `  replayed  ${show(actual)}`,
+  ].join('\n');
+}
+
+/** Throws an error containing the report unless the run passed. */
+export function assertPassed(result: RunResult, options?: { readonly traceFile?: string }): void {
+  if (result.verdict !== 'passed') throw new Error(formatReport(result, options));
+}
+
+function isRoutine(event: TraceEvent): boolean {
+  if (event.type === 'op.completed') {
+    return (field(event, 'outcome') as { status: string }).status === 'ok';
+  }
+  return event.type === 'phase.entered' || event.type === 'node.stopped';
+}
+
+function formatEvent(event: TraceEvent): string {
+  const { seq, atMs, node, cause, type } = event;
+  return [
+    `#${seq}`.padStart(5),
+    `t=${atMs}ms`.padEnd(8),
+    (node ?? '').padEnd(4),
+    type.padEnd(22),
+    describe(event) + (cause === undefined ? '' : `  (from #${cause})`),
+  ]
+    .join(' ')
+    .trimEnd();
+}
+
+function describe(event: TraceEvent): string {
+  const rules = field(event, 'by') as readonly string[] | undefined;
+  const because = rules?.length ? ` by ${rules.join(', ')}` : '';
+  switch (event.type) {
+    case 'op.invoked':
+      return String(field(event, 'op'));
+    case 'message.sent':
+    case 'message.stray':
+      return `${field(event, 'msgId')} ${stableStringify(field(event, 'preview') ?? null)}`;
+    case 'message.scheduled':
+      return `${field(event, 'msgId')} +${field(event, 'delayMs')}ms${because}`;
+    case 'message.dropped':
+    case 'message.duplicated':
+    case 'message.received':
+    case 'message.undeliverable':
+      return `${field(event, 'msgId')}${because}`;
+    case 'state.changed':
+      return stableStringify(field(event, 'state') ?? null);
+    default:
+      return stableStringify(event.data);
+  }
+}
+
+function field({ data }: TraceEvent, name: string): Json | undefined {
+  return (data as { readonly [key: string]: Json } | null)?.[name];
+}
