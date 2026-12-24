@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **approved**. The MVP (milestones M1 to M4) is implemented, but its code is not published in this repository yet. File names below refer to that code.
+Status: **approved**. The MVP (milestones M1 to M4) is implemented.
 Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …) and [MVP.md](MVP.md) (first milestone).
 
 ## 1. Summary
@@ -16,7 +16,7 @@ Reproducibility follows from this: if one place decides the order and only one n
 
 ## 2. Evidence
 
-Two throwaway scripts in `docs/architecture/evidence` tested the assumptions this design depends on. Results are from one Windows machine, Playwright's headless Chromium 158 only. Firefox and WebKit are untested.
+Two throwaway scripts in [`evidence/`](evidence/) tested the assumptions this design depends on. Results are from one Windows machine, Playwright's headless Chromium 158 only. Firefox and WebKit are untested.
 
 | Question | Result | Consequence |
 |---|---|---|
@@ -218,8 +218,8 @@ The source is the reference, so it is not repeated here:
 
 | File | Contents |
 |---|---|
-| `packages/core/src/protocol.ts` | What nodes report: ids, sends, endpoints, `NodeEffects`, operation outcomes |
-| `packages/core/src/types.ts` | `Experiment`, `FaultPolicy`, `NodeHost`, `Invariant`, `RunResult`, `Trace` |
+| [`protocol.ts`](../../packages/core/src/protocol.ts) | What nodes report: ids, sends, endpoints, `NodeEffects`, operation outcomes |
+| [`types.ts`](../../packages/core/src/types.ts) | `Experiment`, `FaultPolicy`, `NodeHost`, `Invariant`, `RunResult`, `Trace` |
 
 Building M1 changed the contracts first proposed here:
 

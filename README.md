@@ -2,7 +2,7 @@
 
 A testing framework for frontend apps that run in more than one place at once, such as several browser tabs that keep each other in sync. It lets a test decide when each message between tabs arrives, lose or delay some of them on purpose, check that the app still behaves, and replay any failure from a seed.
 
-> **Status: early development.** The first milestone works on real Chromium tabs, but **the code is still being added here**, one pull request at a time. Until that is finished, the design documents describe more than this repository contains.
+> **Status: early development.** The first milestone is complete: experiments run on real Chromium tabs, driven by Playwright. Nothing is published to npm, and APIs will change.
 
 ## The problem
 
@@ -35,9 +35,75 @@ Nodes are real Chromium pages talking over the native `BroadcastChannel`, driven
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
 - **In-memory nodes**, for trying thousands of seeds without a browser.
 
-## An example of what it finds
+## Getting started
 
-A counter app broadcasts its new total to the other tabs after each click, which looks reasonable. Three tabs are clicked at about the same time, and the framework reports:
+The packages are not on npm yet, so for now you cannot install them in your own app. You can write experiments inside this repository, against the included counter app.
+
+### 1. Install and build
+
+You need Node.js 22.18+ (or 24.11+ on the 24 line) and pnpm 12, which `npm install -g pnpm@12` installs.
+
+```sh
+pnpm install
+pnpm --filter @fds-tests/integration exec playwright install chromium
+pnpm build
+```
+
+### 2. Write an experiment
+
+Save this as `tests/integration/first.spec.ts`:
+
+```ts
+import { assertPassed, converged, delay, drop, type Invariant } from '@fds/core';
+import { test } from '@fds/playwright';
+
+// Your own rule: every click must be counted.
+const noLostClicks: Invariant = {
+  name: 'noLostClicks',
+  when: 'final',
+  check({ states, ops }) {
+    const clicks = ops.filter(({ op }) => op === 'increment').length;
+    if ([...states.values()].every((total) => total === clicks)) return null;
+    const totals = [...states].map(([tab, total]) => `${tab}=${total}`);
+    return `${clicks} clicks, but the tabs show ${totals.join(' ')}`;
+  },
+};
+
+test('no click is lost', async ({ fds }) => {
+  const result = await fds.run({
+    name: 'counter',
+    seed: 42,
+    url: (tab) => `/?variant=gcounter&tab=${tab}`,
+    nodes: ['a', 'b', 'c'],
+    operations: {
+      increment: (page) => page.getByRole('button', { name: 'Increment' }).click(),
+      sync: (page) => page.getByRole('button', { name: 'Sync' }).click(),
+    },
+    observe: async (page) => Number(await page.getByTestId('total').textContent()),
+    workload: (rng, nodes) =>
+      nodes.map((node) => ({ atMs: rng.int(0, 20), node, op: 'increment' })),
+    faults: [
+      { policy: delay({ minMs: 0, maxMs: 50 }) },
+      { policy: drop({ probability: 0.2 }), match: { to: 'b' } },
+    ],
+    settle: { op: 'sync', rounds: 1 },
+    invariants: [converged(), noLostClicks],
+  });
+  assertPassed(result);
+});
+```
+
+### 3. Run it
+
+```sh
+pnpm --filter @fds-tests/integration exec playwright test first
+```
+
+It passes: this counter shares how often each tab was clicked, so tabs can always work out the right total.
+
+### 4. See it catch a bug
+
+Change `variant=gcounter` to `variant=absolute` and run it again. This counter broadcasts its new total instead, which looks reasonable, but the test now fails with a report:
 
 ```text
 FAILED  counter  seed=42
@@ -58,9 +124,28 @@ FAILED  counter  seed=42
   Trace 93bee7fb85421fed
 ```
 
-Each tab counted to 1 and told the others "the total is 1", so two clicks were lost. No message was dropped, and the tabs even agree with each other. Checking only that they agree would have missed it.
+Three tabs were clicked at about the same time. Each one counted to 1, told the others "the total is 1", and two clicks were lost. No message was dropped, and the tabs even agree with each other, so `converged()` alone would have passed. That is why the experiment also checks `noLostClicks`.
 
-## Reading the verdict
+The [integration suite](tests/integration/counter.spec.ts) has more examples. To use the counter by hand, run `pnpm --filter @fds-examples/multi-tab-counter dev` and open the address it prints in several tabs.
+
+## Describing an experiment
+
+| Option | What it does |
+|---|---|
+| `name`, `seed` | Identify the run. The same seed makes the same decisions |
+| `url` | Page to open for each node, as text or a function of the node's name |
+| `nodes` | Names of the tabs |
+| `operations` | What can be done on a page, by name, using the normal Playwright API |
+| `observe` | Reads the state of a page that invariants will see. Must return plain JSON |
+| `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
+| `faults` | Rules applied to each message, in order. `match` limits a rule to a sender (`from`), receiver (`to`) or `channel`, and `window` to a period of virtual time |
+| `settle` | Once the workload is done, faults stop and this operation runs on every node, `rounds` times. It gives the app a fair chance to recover before `final` invariants are checked |
+| `invariants` | Rules that must hold: `always` after every step, or `final` at the end |
+| `allowStrays` | Accept activity the framework could not control. Off by default |
+
+Less common options are documented in [types.ts](packages/core/src/types.ts) (`Experiment`) and [host.ts](packages/playwright/src/host.ts) (`PageHostOptions`).
+
+### Reading the verdict
 
 | Verdict | Meaning |
 |---|---|
@@ -69,7 +154,77 @@ Each tab counted to 1 and told the others "the total is 1", so two clicks were l
 | `inconclusive` | The framework lost control or ran out of steps, so the result cannot be trusted |
 | `errored` | The test infrastructure broke. This says nothing about the app |
 
-A testing tool that passes by accident is worse than one that admits it does not know, so `inconclusive` is never reported as a pass.
+A testing tool that passes by accident is worse than one that admits it does not know, so `inconclusive` is never reported as a pass. `assertPassed(result)` throws the report for anything but `passed`.
+
+### Replaying a run
+
+Every run gets a fresh browser context and saves its trace under `test-results`. To repeat one:
+
+```ts
+const { comparison } = await fds.replay(experiment, result.traceFile);
+console.log(formatComparison(comparison)); // from @fds/core
+```
+
+This prints `Replay is identical.`, or the first event that differs. Replay needs a repeatable app: random values that reach a message or the observed state, such as a tab id from `crypto.randomUUID()`, make it diverge.
+
+## Try it without a browser
+
+After [installing and building](#1-install-and-build), save this as `packages/core/demo.mjs`:
+
+```js
+import { compareTraces, converged, drop, runExperiment } from '@fds/core';
+import { createMemoryHost } from '@fds/core/testing';
+
+// The app under test: every tab broadcasts "+1" and adds what it receives.
+const counter = ({ open }) => {
+  let total = 0;
+  const channel = open('counter', (amount) => {
+    total += amount;
+  });
+  return {
+    ops: {
+      increment() {
+        total++;
+        channel.post(1);
+      },
+    },
+    observe: () => total,
+  };
+};
+
+const experiment = {
+  name: 'delta-counter',
+  seed: 42,
+  nodes: ['a', 'b', 'c'],
+  workload: (rng, nodes) =>
+    nodes.map((node) => ({ atMs: rng.int(0, 20), node, op: 'increment' })),
+  faults: [{ policy: drop({ probability: 0.2 }) }],
+  invariants: [converged()],
+};
+
+const first = await runExperiment(experiment, createMemoryHost(counter));
+console.log(first.verdict, first.violations);
+
+const replay = await runExperiment(experiment, createMemoryHost(counter));
+console.log(compareTraces(first.trace, replay.trace));
+```
+
+Run it with `node packages/core/demo.mjs`:
+
+```text
+failed [
+  {
+    invariant: 'converged',
+    message: 'nodes disagree: a=3 b=2 c=3',
+    seq: 42
+  }
+]
+{ identical: true }
+```
+
+Tab `b` never received one of the increments, and this app has no way to recover. The second run reproduces the failure exactly. Not every seed fails: with seed 2 no message is lost, and the run passes.
+
+A counter that shares per-tab counts and resynchronises survives this. The [MVP document](docs/architecture/MVP.md#2-the-counter-app) compares three designs under each fault.
 
 ## Limits to know about
 
@@ -80,16 +235,47 @@ The browser version covers Chromium, pages in one browser context, and `Broadcas
 - **Reloads.** A page that navigates or reloads during a run ends it as `errored`.
 - **App-level randomness.** `Math.random` and `Date.now` are not replaced, but trace comparison shows when they change a run.
 
+The in-memory host tests logic, not browsers. It does not replace tests on real pages.
+
 ## Roadmap
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), is done. Next, in this order:
 
-1. **Publishing the code** in this repository.
-2. **Virtual timers**, so apps that debounce or poll can be tested.
-3. **Microfrontends** that share one page.
-4. **Shrinking** a failure to its smallest set of faults.
+1. **Virtual timers**, so apps that debounce or poll can be tested.
+2. **Microfrontends** that share one page.
+3. **Shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `packages/core` | Deterministic experiment engine, with no browser or Node.js APIs |
+| `packages/browser` | In-page runtime that intercepts and holds messages |
+| `packages/playwright` | Playwright fixture that runs experiments on real pages |
+| `examples/multi-tab-counter` | Counter app in three variants, two of them broken on purpose |
+| `tests/integration` | Experiments on real browser pages |
+| `tests/architecture` | Guards for the boundaries between packages |
+| `docs/architecture/evidence` | Throwaway scripts behind the measurements in the docs |
+
+## Development
+
+Run `pnpm build` first, then any of these:
+
+| Command | What it does |
+|---|---|
+| `pnpm test` | Runs every test suite |
+| `pnpm --filter @fds/core test` | Runs one suite. The others are `@fds/browser`, `@fds/playwright` and `@fds-tests/integration` |
+| `pnpm check:architecture` | Checks the boundaries between packages |
+| `pnpm typecheck`, `pnpm lint` | Check types and code style |
+| `pnpm format` | Formats the code |
+
+Packages use each other's build output, so run `pnpm build` again after changing one.
+
+On Windows, keep the checkout path short. In a very deep folder some tool files pass 260 characters, and the build fails with `spawn ... esbuild.exe ENOENT`. Tests can fail there too.
+
+To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs` needs `playwright-core` installed and the path to a Chromium executable as its argument.
 
 ## Further reading
 
@@ -101,4 +287,4 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 
 Copyright 2026 Arman
 
-Licensed under the [Apache License 2.0](LICENSE). You may use, change and share this work, including in commercial products, as long as you keep the licence and copyright notices and say which files you changed.
+Licensed under the [Apache License 2.0](LICENSE). You may use, change and share this code, including in commercial products, as long as you keep the licence and copyright notices and say which files you changed.
