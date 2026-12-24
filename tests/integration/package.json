@@ -1,0 +1,18 @@
+{
+  "name": "@fds-tests/integration",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experiments on real browser pages.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@fds-examples/multi-tab-counter": "workspace:*",
+    "@fds/core": "workspace:*",
+    "@fds/playwright": "workspace:*",
+    "@playwright/test": "1.65.0"
+  }
+}
