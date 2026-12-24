@@ -1,0 +1,12 @@
+{
+  "name": "@fds-tests/architecture",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Checks that package boundaries hold and that the lint rules guarding them work.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  }
+}

@@ -77,7 +77,19 @@ flowchart TD
 
 **Circular dependencies.** None as drawn. The likely routes to one are `core` importing browser types for the protocol (prevented because `core` owns the protocol) and `browser` importing test helpers from `playwright` (prevented by lint).
 
-**Enforcement.** `core` compiles with `lib: ["ES2022"]` and `types: []`, so `window` or `process` is a compile error. ESLint `no-restricted-imports` covers package direction. pnpm's strict `node_modules` blocks undeclared imports.
+**Enforcement.** Every rule a tool can check is checked in CI:
+
+| Rule | Guard |
+|---|---|
+| `core` uses no DOM or Node.js APIs, `browser` no Node.js APIs | Compiler settings: `lib` and `types` |
+| Each package imports only what the diagram allows. `protocol.ts` imports nothing, and examples never import the framework | ESLint, `no-restricted-imports` |
+| No randomness except from the seed. No real time in `core` | ESLint |
+| No dynamic imports in packages, which would avoid the import rules | ESLint |
+| No new package or runtime dependency without a decision | `tests/architecture` |
+
+`tests/architecture` also breaks each lint rule on purpose, so a rule that stops matching fails the build. Run it with `pnpm check:architecture`.
+
+That only `core` contains fault and scheduling logic cannot be checked fully by a tool. Reviewers need to watch for it.
 
 `@fds/core/testing` runs the same coordinator against in-memory nodes, so properties can be tested across thousands of seeds without launching a browser. It supplements the real-browser tests and does not replace them.
 

@@ -1,0 +1,9 @@
+{
+  "name": "@fds/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deterministic experiment engine. No DOM or Node.js APIs.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false
+}
