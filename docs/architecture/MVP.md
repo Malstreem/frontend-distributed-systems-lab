@@ -20,7 +20,7 @@ A single counter would prove little: a correct one never shows the tool finding 
 | `delta` | "+1" | Add it |
 | `gcounter` | Per-node counts | Take the maximum for each node, then sum |
 
-Percentage of runs that **diverged / ended on a wrong total**, from an in-memory model (`evidence/variants.mjs`: 2,000 seeds per cell, 12 increments, 3 nodes, drop and duplicate at 20%):
+Percentage of runs that **diverged / ended on a wrong total**, from an in-memory model ([`evidence/variants.mjs`](evidence/variants.mjs): 2,000 seeds per cell, 12 increments, 3 nodes, drop and duplicate at 20%):
 
 | Variant | No faults | Delay | Drop | Duplicate | Reorder |
 |---|---|---|---|---|---|
