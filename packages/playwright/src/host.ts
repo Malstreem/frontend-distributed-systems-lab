@@ -120,23 +120,23 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return command(pageNode, 'endStep', BOOT_STEP);
     },
 
-    async invoke(node, op, args) {
+    async invoke(node, op, args, nowMs) {
       const operation = operations[op];
       if (!operation) throw new Error(`Unknown operation: ${op}`);
       const pageNode = find(node);
       const step = ++pageNode.step;
-      await command(pageNode, 'beginStep', step);
+      await command(pageNode, 'beginStep', step, nowMs);
       const outcome = await limit(attempt(operation(pageNode.page, args)), `${op} on ${node}`);
       if (pageNode.page.isClosed()) throw new Error(`The page of ${node} closed during ${op}`);
       return { outcome, effects: await command(pageNode, 'endStep', step) };
     },
 
-    async deliver(to, msgId, { keep }) {
+    async deliver(to, msgId, { keep, nowMs }) {
       const pageNode = find(nodeOf(to));
-      return command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep);
+      return command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep, nowMs);
     },
 
-    // The browser runtime does not report timers yet, see docs/architecture/TIMERS.md.
+    // Timers in pages are not switched on yet, see docs/architecture/TIMERS.md.
     async fire(timer) {
       throw new Error(`Timers in pages are not supported yet: ${timer}`);
     },

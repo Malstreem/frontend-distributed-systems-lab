@@ -47,14 +47,14 @@ test('holds messages between pages until told to deliver, in any order', async (
   await b.page.waitForTimeout(100);
   expect(await received(b)).toEqual([]);
 
-  await b.runtime.deliver(1, 'b/ep1', 'a:3', true);
-  await b.runtime.deliver(2, 'b/ep1', 'a:1', false);
+  await b.runtime.deliver(1, 'b/ep1', 'a:3', true, 0);
+  await b.runtime.deliver(2, 'b/ep1', 'a:1', false, 0);
   await b.runtime.discard('b/ep1', 'a:2');
-  await b.runtime.deliver(3, 'b/ep1', 'a:3', false);
+  await b.runtime.deliver(3, 'b/ep1', 'a:3', false, 0);
   expect(
     await b.page.evaluate(() => window.received.map((m) => [...(m as Map<1, 1>).keys()])),
   ).toEqual([[3], [1], [3]]);
-  await expect(b.runtime.deliver(4, 'b/ep1', 'a:2', false)).rejects.toThrow(/did not arrive/);
+  await expect(b.runtime.deliver(4, 'b/ep1', 'a:2', false, 0)).rejects.toThrow(/did not arrive/);
 });
 
 test('gives each copy of a duplicated message its own payload', async ({ context }) => {
@@ -63,8 +63,8 @@ test('gives each copy of a duplicated message its own payload', async ({ context
   await b.page.evaluate(() => {
     window.channel.onmessage = ({ data }) => window.received.push(data.n++);
   });
-  await b.runtime.deliver(1, 'b/ep1', 'a:1', true);
-  await b.runtime.deliver(2, 'b/ep1', 'a:1', false);
+  await b.runtime.deliver(1, 'b/ep1', 'a:1', true, 0);
+  await b.runtime.deliver(2, 'b/ep1', 'a:1', false, 0);
   expect(await received(b)).toEqual([1, 1]);
 });
 
@@ -76,13 +76,13 @@ test('reaches a channel opened in the step just before', async ({ context }) => 
     expect([open?.type, send?.type]).toEqual(['open', 'send']);
     const to = open?.type === 'open' ? open.endpoint.id : '';
     const msgId = send?.type === 'send' ? send.send.msgId : '';
-    await b.runtime.deliver(2 * i + 2, to, msgId, false);
+    await b.runtime.deliver(2 * i + 2, to, msgId, false, 0);
   }
 });
 
 test('rejects a message that never arrives', async ({ context }) => {
   const [, b] = await openPair(context, { arrivalTimeoutMs: 100 });
-  await expect(b.runtime.deliver(1, 'b/ep1', 'a:9', false)).rejects.toThrow(
+  await expect(b.runtime.deliver(1, 'b/ep1', 'a:9', false, 0)).rejects.toThrow(
     /a:9 did not arrive at b\/ep1 within 100 ms/,
   );
   // The page is still usable.
@@ -124,7 +124,7 @@ test.describe('activity outside a step', () => {
   for (const [name, code] of Object.entries(callbacks)) {
     test(`marks sends from ${name} as strays, even during a step`, async ({ context }) => {
       const [a] = await openPair(context);
-      await a.runtime.beginStep(1);
+      await a.runtime.beginStep(1, 0);
       await a.page.evaluate(code);
       await a.page.waitForTimeout(100);
       await a.page.evaluate(() => window.channel.postMessage('in step'));
@@ -166,7 +166,7 @@ test('reports uncaught errors and rejections', async ({ context }) => {
       throw new TypeError('sync');
     };
   });
-  const effects = await b.runtime.deliver(1, 'b/ep1', 'a:1', false);
+  const effects = await b.runtime.deliver(1, 'b/ep1', 'a:1', false, 0);
   expect(effects).toEqual([
     { type: 'error', node: 'b', message: 'TypeError: sync' },
     { type: 'error', node: 'b', message: 'Unhandled rejection: Error: async' },
@@ -221,8 +221,8 @@ test('reports channels in iframes', async ({ context }) => {
 test('refuses to continue after a reload', async ({ context }) => {
   const [a] = await openPair(context);
   await a.page.reload();
-  await expect(a.runtime.beginStep(1)).rejects.toThrow(/reload/);
-  await expect(a.runtime.deliver(1, 'a/ep1', 'b:1', false)).rejects.toThrow(/reload/);
+  await expect(a.runtime.beginStep(1, 0)).rejects.toThrow(/reload/);
+  await expect(a.runtime.deliver(1, 'a/ep1', 'b:1', false, 0)).rejects.toThrow(/reload/);
 });
 
 test('refuses to end a step it is not in', async ({ context }) => {
@@ -245,7 +245,7 @@ test('waits for React to render and run effects', async ({ context }) => {
     const sent = await step(a, i, () => document.querySelector('button')!.click());
     expect(sent).toMatchObject([{ type: 'send', send: { preview: { ping: i } } }]);
     const { msgId } = (sent[0] as Extract<(typeof sent)[0], { type: 'send' }>).send;
-    const acknowledged = await b.runtime.deliver(i, 'b/ep1', msgId, false);
+    const acknowledged = await b.runtime.deliver(i, 'b/ep1', msgId, false, 0);
     expect(acknowledged).toMatchObject([{ type: 'send', send: { preview: { ack: i } } }]);
     expect(acknowledged[0]!.stray).toBeUndefined();
     expect(await b.page.locator('output').textContent()).toBe(String(i));

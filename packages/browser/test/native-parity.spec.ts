@@ -1,9 +1,16 @@
-import type { Page } from '@playwright/test';
-import { expect, openNode, ORIGIN, serve, test, type Node } from './pages.js';
+import {
+  expect,
+  logged,
+  openNode,
+  ORIGIN,
+  runCase,
+  serve,
+  test,
+  type Cases,
+  type Node,
+} from './pages.js';
 
-/** Each case runs on the native channel and on ours, and must log exactly the same. */
-type Log = (...values: unknown[]) => void;
-const cases: Record<string, (log: Log) => void> = {
+const cases: Cases = {
   'fans out in creation order, but not to the sender': (log) => {
     const [a, b, c] = ['x', 'x', 'x'].map((name) => new BroadcastChannel(name));
     new BroadcastChannel('other').onmessage = () => log('other');
@@ -123,15 +130,6 @@ const cases: Record<string, (log: Log) => void> = {
   },
 };
 
-function run(page: Page, name: string): Promise<void> {
-  return page.evaluate(
-    `window.logged = []; (${cases[name]!.toString()})((...values) => window.logged.push(values));`,
-  );
-}
-
-const logged = (page: Page) =>
-  page.evaluate(() => (window as unknown as { logged: unknown[] }).logged);
-
 /** Delivers everything in the order it was sent, as the browser would. */
 async function deliverAll(node: Node): Promise<void> {
   const open = new Map<string, string>();
@@ -151,16 +149,16 @@ async function deliverAll(node: Node): Promise<void> {
   };
   apply(await node.runtime.endStep(id++));
   for (let next = queue.shift(); next; next = queue.shift()) {
-    if (open.has(next.to)) apply(await node.runtime.deliver(id++, next.to, next.msgId, false));
+    if (open.has(next.to)) apply(await node.runtime.deliver(id++, next.to, next.msgId, false, 0));
   }
 }
 
-for (const name of Object.keys(cases)) {
+for (const [name, code] of Object.entries(cases)) {
   test(name, async ({ context }) => {
     await serve(context, {});
     const native = await context.newPage();
     await native.goto(ORIGIN);
-    await run(native, name);
+    await runCase(native, code);
     await native.waitForTimeout(100);
     const expected = await logged(native);
     await native.close();
@@ -168,8 +166,8 @@ for (const name of Object.keys(cases)) {
 
     const node = await openNode(context, 'a');
     await node.runtime.endStep(0);
-    await node.runtime.beginStep(1);
-    await run(node.page, name);
+    await node.runtime.beginStep(1, 0);
+    await runCase(node.page, code);
     await deliverAll(node);
     expect(await logged(node.page)).toEqual(expected);
   });
