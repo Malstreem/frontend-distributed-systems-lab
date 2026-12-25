@@ -1,6 +1,11 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = 'http://localhost:4317';
+/** Serves the built version of an example app. */
+const serve = (example: string, port: number) => ({
+  command: `npx vite preview --port ${port} --strictPort`,
+  cwd: `../../examples/${example}`,
+  url: `http://localhost:${port}`,
+});
 
 export default defineConfig({
   // The seed searches run many experiments per test.
@@ -8,10 +13,6 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   reporter: 'list',
-  use: { baseURL },
-  webServer: {
-    command: 'npx vite preview --port 4317 --strictPort',
-    cwd: '../../examples/multi-tab-counter',
-    url: baseURL,
-  },
+  use: { baseURL: 'http://localhost:4317' },
+  webServer: [serve('multi-tab-counter', 4317), serve('shared-draft', 4318)],
 });

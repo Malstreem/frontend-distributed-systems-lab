@@ -1,0 +1,17 @@
+{
+  "name": "@fds-examples/shared-draft",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Draft that tabs write together, saved after a pause. Does not import the framework.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

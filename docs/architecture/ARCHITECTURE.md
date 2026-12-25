@@ -278,7 +278,7 @@ test('counter converges after message loss', async ({ fds }) => {
 
 A trace is not self-contained: `workload`, `operations` and `invariants` are code. Replay needs the same test source. The expanded plan and fault parameters are part of the first event, so a changed configuration shows up as a divergence at event 0.
 
-The app must also be repeatable. Anything random that reaches a message or the observed state, such as a tab id from `crypto.randomUUID()`, makes replays diverge. The example app takes its tab id from the URL for this reason.
+The app must also be repeatable. Anything random that reaches a message or the observed state, such as a tab id from `crypto.randomUUID()`, makes replays diverge. The example apps take their tab id from the URL for this reason.
 
 ## 12. Repository structure
 
@@ -288,7 +288,9 @@ frontend-distributed-systems-lab/
 │   ├── core/          # subpaths: . , ./protocol , ./testing
 │   ├── browser/       # subpaths: . , ./inject (prebuilt IIFE)
 │   └── playwright/
-├── examples/multi-tab-counter/
+├── examples/
+│   ├── multi-tab-counter/
+│   └── shared-draft/
 ├── tests/integration/
 ├── docs/architecture/
 ├── package.json
@@ -302,7 +304,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 | Now (MVP) | Next, in this order | Later |
 |---|---|---|
-| Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (all but the example done) | Workers, SharedWorkers |
+| Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. In-page event-bus adapter for microfrontends, then freeze the API | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Decision replay and shrinking | Inspector, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition | Module Federation |
