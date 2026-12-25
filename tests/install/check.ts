@@ -4,7 +4,15 @@
  * do not resolve, and instructions that no longer work.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,9 +120,13 @@ function followReadme(): void {
   mkdirSync(join(folder, 'tests'));
   writeFileSync(join(folder, 'tests/first.spec.ts'), test);
   writeFileSync(join(folder, 'tests/broken.spec.ts'), broken);
+  // A copy, because Vite does not serve a project twice and other tests may be running.
+  const counter = join(root, 'examples/multi-tab-counter');
+  const site = join(folder, 'site');
+  cpSync(join(counter, 'dist'), join(site, 'dist'), { recursive: true });
   const server = {
-    command: `npx vite preview --port ${PORT} --strictPort`,
-    cwd: join(root, 'examples/multi-tab-counter'),
+    command: `npx vite preview "${site}" --port ${PORT} --strictPort`,
+    cwd: counter,
     url: `http://localhost:${PORT}`,
   };
   writeFileSync(
