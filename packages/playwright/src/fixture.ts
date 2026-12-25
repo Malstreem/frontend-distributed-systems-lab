@@ -85,7 +85,7 @@ export const test = base.extend<{ frontquake: Frontquake }>({
         unheardEvents.length > 0 ||
         isMissingFaults
       ) {
-        const body = formatReport(result, { traceFile });
+        const body = formatReport(result, { traceFile, lines: Infinity });
         await testInfo.attach(`${name} seed ${experiment.seed}`, { body });
       }
       return { ...result, traceFile };

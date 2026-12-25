@@ -129,8 +129,8 @@ class Run {
   /** The tab that is being told that it goes away. */
   #leaving: NodeId | undefined;
   readonly #states = new Map<NodeId, Json>();
+  #server: Json | undefined;
   readonly #ops: OpRecord[] = [];
-  readonly #history: History;
 
   readonly #faults: FaultId[] = [];
   readonly #violations: Violation[] = [];
@@ -145,7 +145,6 @@ class Run {
     this.#experiment = experiment;
     this.#host = host;
     this.#maxSteps = experiment.maxSteps ?? DEFAULT_MAX_STEPS;
-    this.#history = { states: this.#states, ops: this.#ops, events: this.#recorder.events };
   }
 
   async execute(): Promise<RunResult> {
@@ -654,6 +653,9 @@ class Run {
         this.#loseControl(`${node} changed state outside a controlled step`, 'stray');
       }
     }
+    if (await this.#observeServer()) {
+      this.#loseControl('The server changed outside a controlled step', 'stray');
+    }
     return effects.length > 0;
   }
 
@@ -663,11 +665,25 @@ class Run {
     }
   }
 
-  /** Reads the state of every node that a step on this node can have changed. */
+  /** Reads the state of every node that a step on this node can have changed, and the server. */
   async #observePage(node: NodeId, cause: number): Promise<void> {
     for (const other of this.#host.sharing(node)) {
       if (this.#started.has(other)) await this.#observe(other, cause);
     }
+    await this.#observeServer(cause);
+  }
+
+  /** Returns whether the server changed since it was last observed. */
+  async #observeServer(cause?: number): Promise<boolean> {
+    if (!this.#host.observeServer) return false;
+    const state = snapshot(await this.#host.observeServer());
+    const previous = this.#server;
+    if (previous !== undefined && stableStringify(previous) === stableStringify(state)) {
+      return false;
+    }
+    this.#server = state;
+    this.#record('server.changed', { state }, cause === undefined ? {} : { cause });
+    return true;
   }
 
   /** Returns whether the state changed since it was last observed. */
@@ -685,10 +701,16 @@ class Run {
   /** Evaluates every invariant of one kind. Returns whether all of them held. */
   #holds(when: Invariant['when']): boolean {
     let held = true;
+    const history: History = {
+      states: this.#states,
+      server: this.#server ?? null,
+      ops: this.#ops,
+      events: this.#recorder.events,
+    };
     for (const invariant of this.#experiment.invariants) {
       if (invariant.when !== when) continue;
       const cause = this.#recorder.events.length - 1;
-      const message = invariant.check(this.#history);
+      const message = invariant.check(history);
       if (message === null) continue;
       held = false;
       const data = { invariant: invariant.name, message };

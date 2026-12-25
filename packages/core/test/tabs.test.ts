@@ -367,8 +367,7 @@ describe('the built-in operations', () => {
   it('show up in the report', async () => {
     const never: Invariant = { name: 'never', when: 'final', check: () => 'no' };
     const result = await run(experiment([op(0, 'a', 'reload')], { invariants: [never] }));
-    expect(formatReport(result)).toMatch(/node\.closed +reload/);
-    expect(formatReport(result)).toMatch(/node\.opened/);
+    expect(formatReport(result)).toMatch(/ a +reloads\n/);
   });
 });
 

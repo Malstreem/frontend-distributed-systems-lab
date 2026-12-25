@@ -273,3 +273,45 @@ test.describe('with a real server', () => {
     expect(result.problems.join()).toContain(`GET ${origin}api/never was not answered completely`);
   });
 });
+
+test('shows invariants what the server knows', async ({ frontquake }, testInfo) => {
+  const { experiment, seen } = mocked(shop('fetch'), {
+    invariants: [
+      {
+        name: 'nothingOrdered',
+        when: 'always',
+        check: ({ server }) =>
+          (server as { count: number }).count === 0 ? null : JSON.stringify(server),
+      },
+    ],
+  });
+  const result = await frontquake.run({
+    ...experiment,
+    observeServer: () => ({ count: seen.length }),
+  });
+  expect(result.violations).toMatchObject([{ message: '{"count":1}' }]);
+  expect(events(result, 'server.changed').map(({ data }) => data)).toEqual([
+    { state: { count: 0 } },
+    { state: { count: 1 } },
+  ]);
+  // The attached report tells the whole story.
+  const report = String(testInfo.attachments.at(-1)!.body);
+  expect(report).toMatch(/a +opens\n/);
+  expect(report).toMatch(/server +now has \{"count":1\}\n/);
+
+  const broken = await frontquake.run({
+    ...experiment,
+    observeServer: () => Promise.reject(new Error('no server')),
+  });
+  expect(broken).toMatchObject({ verdict: 'errored', problems: ['no server'] });
+});
+
+test('gives up if the server state never comes', async ({ frontquake }) => {
+  const { experiment } = mocked(shop('fetch'), { timeoutMs: 200 });
+  const result = await frontquake.run({
+    ...experiment,
+    observeServer: () => new Promise(() => {}),
+  });
+  expect(result.verdict).toBe('errored');
+  expect(result.problems[0]).toMatch(/observeServer\(\) did not finish within/);
+});

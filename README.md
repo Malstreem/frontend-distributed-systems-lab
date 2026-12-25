@@ -36,6 +36,7 @@ Today, nodes are real Chromium pages talking over the native `BroadcastChannel`,
 - **Tabs that go away.** They close, crash, reload and come back at a moment the seed decides.
 - **Faults**: `delay`, `drop`, `duplicate` and `reorder`, for all messages or only some.
 - **Invariants**: `converged()` and `noUncaughtErrors()`, or your own.
+- **Readable reports.** A failed run tells in plain words what each tab and the server did.
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
 - **Shrinking.** A failure with dozens of operations and faults becomes one with a few, which you can keep as a test.
 - **In-memory nodes**, for trying thousands of seeds without a browser.
@@ -116,20 +117,35 @@ FAILED  counter  seed=42
 
   noLostClicks: 3 clicks, but the tabs show a=1 b=1 c=1
 
-  Leading up to it:
-     #31 t=44ms   c    message.received       a:1  (from #15)
-     #32 t=58ms   b    message.received       c:1  (from #28)
-     #33 t=64ms   a    message.received       b:1  (from #20)
-     #34 t=65ms   c    message.received       b:1  (from #21)
-     #35 t=67ms   a    message.received       c:1  (from #27)
-     #37 t=67ms   a    op.invoked             sync
-     #39 t=67ms   b    op.invoked             sync
-     #41 t=67ms   c    op.invoked             sync
+  What happened:
+        ... 8 earlier lines
+    #10      0ms  c       now has 0
+    #12      9ms  a       does increment
+    #13           a       sends a:1 1
+    #17           a       now has 1
+    #18     17ms  b       does increment
+    #19           b       sends b:1 1
+    #23           b       now has 1
+    #24           b       gets a:1 from a, 8ms late (0:delay)
+    #25     18ms  c       does increment
+    #26           c       sends c:1 1
+    #30           c       now has 1
+    #31     44ms  c       gets a:1 from a, 35ms late (0:delay)
+    #32     58ms  b       gets c:1 from c, 40ms late (0:delay)
+    #33     64ms  a       gets b:1 from b, 47ms late (0:delay)
+    #34     65ms  c       gets b:1 from b, 48ms late (0:delay)
+    #35     67ms  a       gets c:1 from c, 49ms late (0:delay)
+    #36                   Faults stop here
+    #37           a       does sync
+    #39           b       does sync
+    #41           c       does sync
 
   Trace 93bee7fb85421fed
 ```
 
 Three tabs were clicked at about the same time. Each one counted to 1, told the others "the total is 1", and two clicks were lost. No message was dropped, and the tabs even agree with each other, so `converged()` alone would have passed. That is why the experiment also checks `noLostClicks`.
+
+`a:1` is the first message of tab `a`, and `(0:delay)` names the fault rule that acted, counted from 0. The number at the start of a line is the event in the trace file. The report that Playwright attaches to the test has all lines, and `formatTimeline(result.trace)` returns them for any run.
 
 The [integration suite](tests/integration/counter.spec.ts) has more examples. To use the counter by hand, run `pnpm --filter @frontquake-examples/multi-tab-counter dev` and open the address it prints in several tabs.
 
@@ -143,6 +159,7 @@ The [integration suite](tests/integration/counter.spec.ts) has more examples. To
 | `apps`, `events` | Only for [several apps on one page](#several-apps-on-one-page) |
 | `operations` | What can be done on a page, by name, using the normal Playwright API. `close`, `crash`, `reload` and `open` are [built in](#tabs-that-close-crash-and-come-back) |
 | `observe` | Reads the state of a page that invariants will see. Must return plain JSON |
+| `observeServer` | Reads what the server knows, for rules that [compare it with the tabs](#apps-that-talk-to-a-server) |
 | `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
 | `faults` | Rules applied to each message, in order. `match` limits a rule to a sender (`from`), receiver (`to`) or `channel`, and `window` to a period of virtual time |
 | `network` | Faults for [requests to a server](#apps-that-talk-to-a-server), and URLs to leave alone |
@@ -191,6 +208,8 @@ network: {
 
 - **`leg`** is `request` or `response`. Losing either gives the app a network error, but after a lost response the server has already acted. An app cannot tell the two apart, which is how orders get placed twice.
 - **An operation cannot wait for an answer**, and neither can `ready`. Let the operation click, and check the result with an invariant.
+- **Bugs often need one slow answer among fast ones.** `delay({ minMs: 1000, maxMs: 2000, probability: 0.1 })` makes one in ten late. If everything is about equally slow, old answers rarely arrive after new ones.
+- **`observeServer`** reads what the server knows, for example `observeServer: () => book.orders` for a mock. Invariants get it as `server`, next to `states`.
 - **`uncontrolled`** lists URLs to leave alone, such as a request that stays open until something happens.
 - **The framework does not reset the server** between runs. A mock created in `prepareContext` starts fresh each time.
 
@@ -201,9 +220,23 @@ FAILED  resend orders  seed=1
   2 nodes, 1 operations, 0 deliveries, 0 drops, 0 duplications, 3 timers fired, 2 requests (1 lost)
 
   oneOrderPerClick: ann ordered tea once, the server has 2
+
+  What happened:
+     #8           ann     does order "tea"
+    #10           ann     sends POST /api/orders (ann/r1)
+    #13           ann     now has ["tea: sending"]
+    #14           server  answers POST /api/orders (ann/r1) with 201
+    #16           server  now has [{"customer":"ann","item":"tea"}]
+    #17           ann     gets an error for POST /api/orders (ann/r1): the answer was lost (0:drop)
+    #20   1000ms  ann     timer ann/t2 fires
+    #22           ann     sends POST /api/orders (ann/r2)
+    #24           server  answers POST /api/orders (ann/r2) with 201
+    #26           server  now has [{"customer":"ann","item":"tea"},{"customer":"ann","item":"tea"}]
+    #27           ann     gets the answer to POST /api/orders (ann/r2): 201
+    #28           ann     now has ["tea: order 2"]
 ```
 
-The page shows a single order, so the test also has to look at what the server knows. The other version gives each order a key that all its attempts share, and the server recognises it. With random delays and losses, the first version failed for 97 of 100 seeds, and the second passed for all of them. The [experiments](tests/integration/orders.spec.ts) cover both.
+The page shows a single order, so the rule compares it with `observeServer`. The other version gives each order a key that all its attempts share, and the server recognises it. With random delays and losses, the first version failed for 97 of 100 seeds, and the second passed for all of them. The [experiments](tests/integration/orders.spec.ts) cover both.
 
 [FETCH.md](docs/architecture/FETCH.md) explains the design and its limits.
 

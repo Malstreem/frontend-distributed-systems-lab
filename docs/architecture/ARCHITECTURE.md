@@ -286,7 +286,7 @@ The app must also be repeatable. Anything random that reaches a message or the o
 ## 12. Repository structure
 
 ```text
-frontend-distributed-systems-lab/
+frontquake/
 ├── packages/
 │   ├── core/          # subpaths: . , ./protocol , ./testing
 │   ├── browser/       # subpaths: . , ./inject (prebuilt IIFE)
@@ -318,7 +318,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **Need a decision before anything is published**
 
-- **Q2. Package scope.** The packages are named `@frontquake/*`, because `@fds` is taken on npm. The scope looked free in December 2026, but is not registered yet. Everything stays `private` until it is.
+- **Q2. Package scope.** Settled: the packages are named `@frontquake/*`, and the scope is registered on npm. They stay `private` until the first release.
 
 **Still open after the MVP**
 

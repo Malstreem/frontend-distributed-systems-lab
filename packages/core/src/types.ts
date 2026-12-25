@@ -152,6 +152,8 @@ export interface NodeHost {
   discard(to: EndpointId, msgId: MessageId): Promise<void>;
   /** Null for a node whose app is not loaded yet. */
   observe(node: NodeId): Promise<Json>;
+  /** What the server knows. Called after every step, if present. */
+  observeServer?(): Promise<Json>;
   /** Also called for a node whose `start` rejected. */
   stop(node: NodeId): Promise<void>;
   /** Waits long enough for late activity to show up, and returns it. */
@@ -178,6 +180,8 @@ export interface OpRecord extends PlannedOp {
 export interface History {
   /** Latest observed state of every node, without closed tabs. A consistent snapshot. */
   readonly states: ReadonlyMap<NodeId, Json>;
+  /** Latest observed state of the server. Null without `observeServer`. */
+  readonly server: Json;
   readonly ops: readonly OpRecord[];
   readonly events: readonly TraceEvent[];
 }
@@ -319,6 +323,7 @@ export type TraceEventType =
   | 'request.failed'
   | 'request.aborted'
   | 'state.changed'
+  | 'server.changed'
   | 'invariant.violated';
 
 export interface TraceEvent {

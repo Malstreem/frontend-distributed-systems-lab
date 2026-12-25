@@ -504,11 +504,12 @@ describe('an order that is sent again after an error', () => {
     const report = formatReport(result);
     expect(report).toContain('1 timers fired, 2 requests (1 lost)');
     expect(report).toContain('oneOrderPerClick: 1 click, 2 orders');
-    expect(report).toContain('t=1080ms a    request.sent           a/r2 POST /api/orders');
-    expect(report).toContain('request.handled        a/r1 POST /api/orders 201');
-    expect(report).toContain('a/r1 POST /api/orders, response +40ms by 0:delay, 1:drop');
-    expect(report).toContain('t=80ms   a    request.failed         a/r1 POST /api/orders');
-    expect(report).not.toContain('request.scheduled');
+    expect(report).toContain('1080ms  a       timer a/t1 fires');
+    expect(report).toContain('server  answers POST /api/orders (a/r1) with 201');
+    expect(report).toContain('a       sends POST /api/orders (a/r2)');
+    expect(report).toContain(
+      '80ms  a       gets an error for POST /api/orders (a/r1): the answer was lost (0:delay, 1:drop)',
+    );
   });
 });
 

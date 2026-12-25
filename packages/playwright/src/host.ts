@@ -61,6 +61,11 @@ export interface PageHostOptions {
    */
   readonly observe: (page: Page, node: NodeId) => Promise<Json>;
   /**
+   * Reads what the server knows, so that invariants can compare it with the tabs. Called after
+   * every step. Must return plain JSON.
+   */
+  readonly observeServer?: () => Json | Promise<Json>;
+  /**
    * Waits until a freshly loaded page can be used. Default: the `load` event is enough.
    * Timers do not fire yet and requests are not answered, so it must not wait for anything that
    * needs either. With `apps`, each app has a `ready` of its own instead.
@@ -111,7 +116,7 @@ const LOAD = 'load';
  * Use a host for one run.
  */
 export function createPageHost(context: BrowserContext, options: PageHostOptions): NodeHost {
-  const { url, apps, events, operations, observe, ready, network } = options;
+  const { url, apps, events, operations, observe, observeServer, ready, network } = options;
   const { timeoutMs = 10_000, quietMs = 50 } = options;
   const appConfigs = apps && describeApps(apps);
   if (apps && ready) throw new Error('With apps, give each app its own ready');
@@ -352,6 +357,10 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       if (apps && !loaded.has(node)) return null;
       return limit(observe(find(node).page, node), `observe() on ${node}`);
     },
+
+    ...(observeServer && {
+      observeServer: () => limit(Promise.resolve(observeServer()), 'observeServer()'),
+    }),
 
     async stop(node) {
       const pageNode = nodes.get(node);
