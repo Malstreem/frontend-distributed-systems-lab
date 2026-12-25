@@ -1,6 +1,6 @@
 # Controlling network requests
 
-Status: **approved**. Steps N1 to N3 of the [build order](#7-build-order) are implemented, so requests work with in-memory nodes and on real pages. The example (N4) is still missing.
+Status: **approved**. All steps of the [build order](#7-build-order) are implemented.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -156,7 +156,7 @@ Each step is one pull request with its own tests.
 | N1. Core. **Done** | Both legs in the queue, faults, trace events, the report, all with in-memory nodes | Property tests hold with requests. Every request is answered, lost or aborted, exactly once. Old experiments give the same traces |
 | N2. Browser. **Done** | `fetch` and `XMLHttpRequest` in the page | Parity tests agree with the native versions on answers, errors, aborting and order of events |
 | N3. Playwright. **Done** | `network` on real pages, with real and mocked servers | One seed gives the same trace in 20 of 20 runs, whatever the speed of the server |
-| N4. Example | An order form that tries again after an error, in one broken and one correct version | The broken one orders twice and replays, and the correct one passes with every fault |
+| N4. Example. **Done** | An order form that tries again after an error, in one broken and one correct version | The broken one orders twice and replays, and the correct one passes with every fault |
 
 ## 8. Decisions made
 

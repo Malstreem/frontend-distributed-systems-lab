@@ -18,5 +18,6 @@ export default defineConfig({
     serve('multi-tab-counter', 4317),
     serve('shared-draft', 4318),
     serve('federated-shop', 4319),
+    serve('order-form', 4320),
   ],
 });

@@ -192,6 +192,17 @@ network: {
 - **`uncontrolled`** lists URLs to leave alone, such as a request that stays open until something happens.
 - **The framework does not reset the server** between runs. A mock created in `prepareContext` starts fresh each time.
 
+The [order form](examples/order-form/src/orders.ts) sends an order again if no answer comes within a second. If only the answer was lost, the server gets the order twice:
+
+```text
+FAILED  resend orders  seed=1
+  2 nodes, 1 operations, 0 deliveries, 0 drops, 0 duplications, 3 timers fired, 2 requests (1 lost)
+
+  oneOrderPerClick: ann ordered tea once, the server has 2
+```
+
+The page shows a single order, so the test also has to look at what the server knows. The other version gives each order a key that all its attempts share, and the server recognises it. With random delays and losses, the first version failed for 97 of 100 seeds, and the second passed for all of them. The [experiments](tests/integration/orders.spec.ts) cover both.
+
 [FETCH.md](docs/architecture/FETCH.md) explains the design and its limits.
 
 ### Several apps on one page
@@ -333,10 +344,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done, except for an example with a server. Next, in this order:
-
-1. **An example with a server:** an order form that tries again after an error, in one broken and one correct version.
-2. **Shrinking** a failure to its smallest set of faults.
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done. Next comes **shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
@@ -349,6 +357,7 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 | `packages/playwright` | Playwright fixture that runs experiments on real pages |
 | `examples/multi-tab-counter` | Counter app in three variants, two of them broken on purpose |
 | `examples/shared-draft` | Draft that saves after a pause, in one broken and one correct version |
+| `examples/order-form` | Order form that tries again without an answer, in one broken and one correct version |
 | `examples/federated-shop` | Shop made of three apps on one page, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
 | `tests/architecture` | Guards for the boundaries between packages |
@@ -377,6 +386,7 @@ To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs`, `
 - [Architecture](docs/architecture/ARCHITECTURE.md): how it works, contracts, open questions
 - [Decisions](docs/architecture/DECISIONS.md): choices, alternatives and trade-offs
 - [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled
+- [Network requests](docs/architecture/FETCH.md): how requests and answers are controlled
 - [Microfrontends](docs/architecture/MICROFRONTENDS.md): how several apps on one page are tested
 - [MVP](docs/architecture/MVP.md): the first milestone and its acceptance criteria
 
