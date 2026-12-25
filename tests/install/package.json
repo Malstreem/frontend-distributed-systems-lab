@@ -1,0 +1,15 @@
+{
+  "name": "@frontquake-tests/install",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Uses the packages the way a new user would: installed from an archive, outside this repository.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "node check.ts"
+  },
+  "devDependencies": {
+    "@frontquake-examples/multi-tab-counter": "workspace:*"
+  }
+}

@@ -13,23 +13,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm format:check
+      - run: pnpm lint
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - name: Check the links between documents
+        run: pnpm check:docs
+
   architecture:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Check imports, dependencies and the rules themselves
         run: pnpm check:architecture
       # Packages read each other's types from their build output.
       - run: pnpm --filter "./packages/*" build
       - name: Check that packages use only the APIs they may
         run: pnpm --filter "./packages/*" typecheck
+
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          browser: true
+      - run: pnpm build
+      - name: Install the packages like a user, and follow the README
+        run: pnpm check:install
 
   check:
     runs-on: ubuntu-latest
@@ -40,16 +65,10 @@ jobs:
         node: [22, 24]
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup
         with:
-          node-version: ${{ matrix.node }}
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-        working-directory: tests/integration
-      - run: pnpm format:check
-      - run: pnpm lint
+          node: ${{ matrix.node }}
+          browser: true
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
@@ -57,4 +76,20 @@ jobs:
         if: failure()
         with:
           name: test-results-node-${{ matrix.node }}
+          path: '**/test-results/'
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          browser: true
+      - run: pnpm build
+      - run: pnpm test
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-results-windows
           path: '**/test-results/'

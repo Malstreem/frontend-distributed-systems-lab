@@ -499,6 +499,8 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 | `examples/federated-shop` | Shop made of three apps on one page, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
 | `tests/architecture` | Guards for the boundaries between packages |
+| `tests/docs` | Check that links between the documents work |
+| `tests/install` | Installs the packages in an empty folder and follows this README there |
 | `docs/architecture/evidence` | Throwaway scripts behind the measurements in the docs |
 
 ## Development
@@ -510,8 +512,12 @@ Run `pnpm build` first, then any of these:
 | `pnpm test` | Runs every test suite |
 | `pnpm --filter @frontquake/core test` | Runs one suite. The others are `@frontquake/browser`, `@frontquake/playwright` and `@frontquake-tests/integration` |
 | `pnpm check:architecture` | Checks the boundaries between packages |
+| `pnpm check:docs` | Checks the links between the documents |
+| `pnpm check:install` | Checks that the packages work for a new user. Needs the internet, so `pnpm test` leaves it out |
 | `pnpm typecheck`, `pnpm lint` | Check types and code style |
 | `pnpm format` | Formats the code |
+
+CI runs all of these for every pull request, and the test suites also on Windows.
 
 Packages use each other's build output, so run `pnpm build` again after changing one.
 

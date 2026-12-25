@@ -1,0 +1,25 @@
+name: Set up
+description: Installs Node.js, pnpm, the dependencies and, if asked, Chromium.
+
+inputs:
+  node:
+    description: Version of Node.js
+    default: '24'
+  browser:
+    description: Whether to install Chromium
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: ${{ inputs.node }}
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - if: inputs.browser == 'true'
+      run: pnpm exec playwright install --with-deps chromium
+      shell: bash
+      working-directory: tests/integration

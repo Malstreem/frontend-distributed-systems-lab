@@ -296,7 +296,11 @@ frontquake/
 │   ├── multi-tab-counter/
 │   ├── order-form/
 │   └── shared-draft/
-├── tests/integration/
+├── tests/
+│   ├── architecture/
+│   ├── docs/
+│   ├── install/       # uses the packed packages outside the repository
+│   └── integration/
 ├── docs/architecture/
 ├── package.json
 ├── pnpm-workspace.yaml

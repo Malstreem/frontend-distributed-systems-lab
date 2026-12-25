@@ -2,7 +2,8 @@ import { defineConfig } from '@playwright/test';
 
 /** Serves the built version of an example app. */
 const serve = (example: string, port: number) => ({
-  command: `npx vite preview --port ${port} --strictPort`,
+  // Not npx, because on Windows its launcher can look for Vite in the wrong folder.
+  command: `node node_modules/vite/bin/vite.js preview --port ${port} --strictPort`,
   cwd: `../../examples/${example}`,
   url: `http://localhost:${port}`,
 });
