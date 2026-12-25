@@ -22,7 +22,7 @@ From [`evidence/timers.mjs`](evidence/timers.mjs), on one Windows machine with h
 | Can `Date.now` stay real? | No. A debounce that checks the clock, as lodash's does, re-armed itself 1,000 times without ever running | The clock must be virtual too |
 | Does React work with a frozen clock? | A small app rendered and updated, with no timers left waiting | No special case needed so far |
 | Does Vue? (tested while building T3) | No. It ignores an event if its handler was added in the same millisecond, so a click right after mounting was lost | The clock moves at least 1 ms from step to step (§4) |
-| What does replacing the window's timers miss? | `AbortSignal.timeout`, `scheduler.postTask` with a delay, animation events, timers in workers | These stay uncontrolled (§6) |
+| What does replacing the window's timers miss? | `AbortSignal.timeout`, `scheduler.postTask` with a delay, animation events, timers in workers | These stay uncontrolled (§6), except for the first, which came with [requests](FETCH.md) |
 
 ## 3. Decision: our own timers
 
@@ -84,7 +84,7 @@ Three details are easy to get wrong:
 
 - **A cleared timer leaves the queue without moving the clock.** Otherwise every keystroke in a debounced field would push virtual time forward.
 - **Timer ids are never reused.** Each run of an interval is a timer of its own, so an old one cannot be mistaken for the next.
-- **A timer set outside a step is a stray**, like any other uncontrolled action. An app that starts a timer from a `fetch` callback stays `inconclusive`.
+- **A timer set outside a step is a stray**, like any other uncontrolled action. An app that starts a timer from a WebSocket callback stays `inconclusive`.
 
 ## 5. When does a run end?
 
@@ -108,10 +108,10 @@ An experiment whose app sets no timers must behave exactly as before.
 
 ## 6. Limits of this version
 
-- **Not controlled:** `AbortSignal.timeout` (unless [requests are controlled](FETCH.md)), `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
+- **Not controlled:** `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
 - **Still showing real time:** `Temporal.Now`, `Intl.DateTimeFormat` without a date, `event.timeStamp`, and the times in performance entries.
 - **Everything in one step happens at the same moment.** Vue needed the rule in §4 to work across steps. Within one step, a handler added and used at once could still be ignored.
-- **`fetch` is still uncontrolled.** Apps that poll a server need network control as well, which is a separate feature.
+- **Requests are a separate feature**, added later. [FETCH.md](FETCH.md) describes it. It also moves `AbortSignal.timeout` to virtual time.
 - **Timers fire exactly on time.** Real ones run late, and browsers slow them down a lot in hidden tabs. Late timers would make a good fault, once this works.
 - **An operation cannot wait for a timer.** Time stands still during a step, so an operation should act and not wait for a delayed result. The same goes for `ready`.
 - **Code that loops until the clock moves will hang.** The step times out and the run is `errored`.

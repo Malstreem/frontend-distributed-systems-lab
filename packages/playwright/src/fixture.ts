@@ -14,6 +14,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { createPageHost, type PageHostOptions } from './host.js';
 
 export interface PageExperiment extends Experiment, PageHostOptions {
+  /** Requests by `fetch` and `XMLHttpRequest` are always controlled, also without this option. */
+  readonly network?: NonNullable<Experiment['network']> & NonNullable<PageHostOptions['network']>;
   /** Prepares the fresh browser context, for example to mock requests or sign in. */
   readonly prepareContext?: (context: BrowserContext) => Promise<unknown>;
 }
@@ -39,8 +41,7 @@ export const test = base.extend<{ fds: Fds }>({
     let runs = 0;
 
     const run = async (experiment: PageExperiment): Promise<PageRunResult> => {
-      const { apps, nodes, network } = experiment;
-      if (network) throw new Error('Real pages do not support the option network yet');
+      const { apps, nodes } = experiment;
       const extra = Object.keys(apps ?? {}).find((node) => !nodes.includes(node));
       if (extra !== undefined) throw new Error(`apps describes ${extra}, which is not a node`);
 

@@ -14,7 +14,8 @@ export interface PageApp {
   readonly code?: UrlPattern | readonly UrlPattern[];
   /**
    * Waits until the app can be used, once its code has arrived. Default: until the page is quiet.
-   * Timers do not fire yet, so it must not wait for anything that needs one.
+   * Timers do not fire yet and requests are not answered, so it must not wait for anything that
+   * needs either.
    */
   readonly ready?: (page: Page) => Promise<unknown>;
 }
