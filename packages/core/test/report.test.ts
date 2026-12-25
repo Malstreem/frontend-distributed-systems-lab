@@ -29,7 +29,7 @@ describe('report', () => {
     expect(report).toMatch(/noLostIncrements: expected 12, but /);
     expect(report).toMatch(/drops, 0 duplications/);
     expect(report).toMatch(/faults go beyond what this transport normally does/);
-    expect(report.match(/^ +#\d+ /gm)).toHaveLength(8);
+    expect(report.match(/^ +#\d+ /gm)).toHaveLength(20);
     expect(report).toContain('out.jsonl');
   });
 

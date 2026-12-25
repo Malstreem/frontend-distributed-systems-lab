@@ -1,31 +1,25 @@
 import { stableStringify } from './json.js';
 import type { Json } from './protocol.js';
+import { formatTimeline } from './timeline.js';
 import type { TraceComparison } from './trace.js';
 import type { FaultId, PlannedOp, RunResult, TraceEvent } from './types.js';
 
-const CONTEXT_EVENTS = 8;
+const TIMELINE_LINES = 20;
 const UNHEARD_EVENTS = 3;
 const LISTED_ITEMS = 10;
-/** Left out of the events that led up to a problem. */
-const ROUTINE: readonly TraceEvent['type'][] = [
-  'phase.entered',
-  'node.stopped',
-  'timer.set',
-  'timer.cleared',
-  'listener.added',
-  'request.scheduled',
-];
+
+export interface ReportOptions {
+  readonly traceFile?: string;
+  /** How many lines to show of what happened before the problem. Default 20. */
+  readonly lines?: number;
+}
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
-export function formatReport(
-  result: RunResult,
-  options: { readonly traceFile?: string } = {},
-): string {
+export function formatReport(result: RunResult, options: ReportOptions = {}): string {
   const { verdict, violations, problems, waitingTimers, unheardEvents, trace } = result;
   const { experiment, seed, config } = trace.header;
   const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
   const nodes = (config as { nodes?: readonly string[] } | null)?.nodes ?? [];
-  const nodeWidth = Math.max(4, ...nodes.map(({ length }) => length));
   const fired = count('timer.fired');
   const [requests, lost] = [count('request.sent'), count('request.dropped')];
   const lines = [
@@ -67,11 +61,9 @@ export function formatReport(
 
   if (verdict !== 'passed') {
     const end = violations[0]?.seq ?? trace.events.length;
-    const relevant = trace.events.slice(0, end).filter((event) => !isRoutine(event));
-    lines.push('', '  Leading up to it:');
-    for (const event of relevant.slice(-CONTEXT_EVENTS)) {
-      lines.push(`   ${formatEvent(event, nodeWidth)}`);
-    }
+    const { lines: last = TIMELINE_LINES } = options;
+    const timeline = formatTimeline(trace, { last, before: end });
+    lines.push('', '  What happened:', timeline.replace(/^/gm, '  '));
   }
   lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
   return lines.join('\n');
@@ -127,23 +119,16 @@ export function formatComparison(comparison: TraceComparison): string {
 }
 
 /** Throws an error containing the report unless the run passed. */
-export function assertPassed(result: RunResult, options?: { readonly traceFile?: string }): void {
+export function assertPassed(result: RunResult, options?: ReportOptions): void {
   if (result.verdict !== 'passed') throw new Error(formatReport(result, options));
 }
 
-function isRoutine(event: TraceEvent): boolean {
-  if (event.type === 'op.completed') {
-    return (field(event, 'outcome') as { status: string }).status === 'ok';
-  }
-  return ROUTINE.includes(event.type);
-}
-
-function formatEvent(event: TraceEvent, nodeWidth = 4): string {
+function formatEvent(event: TraceEvent): string {
   const { seq, atMs, node, cause, type } = event;
   return [
     `#${seq}`.padStart(5),
     `t=${atMs}ms`.padEnd(8),
-    (node ?? '').padEnd(nodeWidth),
+    (node ?? '').padEnd(4),
     type.padEnd(22),
     describe(event) + (cause === undefined ? '' : `  (from #${cause})`),
   ]
@@ -190,6 +175,7 @@ function describe(event: TraceEvent): string {
     case 'listener.added':
       return String(field(event, 'name'));
     case 'state.changed':
+    case 'server.changed':
       return stableStringify(field(event, 'state') ?? null);
     default:
       return stableStringify(event.data);

@@ -143,7 +143,7 @@ test.describe('broken counters are caught', () => {
     expect(result.violations.map(({ invariant }) => invariant)).toEqual(['noLostIncrements']);
     const report = formatReport(result);
     expect(report).toMatch(/noLostIncrements: expected 12, but a=\d+ b=\d+ c=\d+/);
-    expect(report).toMatch(/#\d+ .*state\.changed/);
+    expect(report).toMatch(/#\d+ .*now has \d+/);
   });
 
   test('delta passes under delay and reordering', async ({ frontquake }) => {

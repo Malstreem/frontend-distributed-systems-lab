@@ -123,9 +123,11 @@ export function createMemoryHost(
     readonly sharedPage?: boolean;
     /** Answers requests. Without it, the server cannot be reached. */
     readonly server?: (request: MemoryRequest, nowMs: number) => MemoryAnswer;
+    /** What invariants see as the state of the server. */
+    readonly observeServer?: () => Json;
   } = {},
 ): MemoryHost {
-  const { sharedPage = false, server } = options;
+  const { sharedPage = false, server, observeServer } = options;
   const started = new Set<NodeId>();
   /** What precedes the number in the ids of a node's current life. */
   const lives = new Map<NodeId, string>();
@@ -397,6 +399,7 @@ export function createMemoryHost(
     async observe(node) {
       return sharedPage && !apps.has(node) ? null : app(node).observe();
     },
+    ...(observeServer && { observeServer: async () => observeServer() }),
     async stop(node) {
       unload(node);
     },

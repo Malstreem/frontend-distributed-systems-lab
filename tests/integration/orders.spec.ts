@@ -11,18 +11,14 @@ import {
 } from '@frontquake/core';
 import { expect, test, type PageExperiment, type PageRunResult } from '@frontquake/playwright';
 
-/** Both what the customer sees and what the server has in its book. */
-interface State {
-  readonly shown: readonly string[];
-  readonly ordered: readonly string[];
-}
-
 const oneOrderPerClick: Invariant = {
   name: 'oneOrderPerClick',
   when: 'final',
-  check({ states, ops }) {
-    const problems = [...states].flatMap(([customer, state]) => {
-      const { ordered } = state as unknown as State;
+  check({ states, server, ops }) {
+    const book = server as unknown as readonly Order[];
+    // Whether a closed tab will send its order again is not known yet.
+    const problems = [...states.keys()].flatMap((customer) => {
+      const ordered = book.filter((order) => order.customer === customer).map(({ item }) => item);
       return (
         ops
           .filter(({ node, op }) => node === customer && op === 'order')
@@ -41,8 +37,8 @@ const everyOrderConfirmed: Invariant = {
   name: 'everyOrderConfirmed',
   when: 'final',
   check({ states }) {
-    const open = [...states].flatMap(([, state]) =>
-      (state as unknown as State).shown.filter((row) => !/: order \d+$/.test(row)),
+    const open = [...states.values()].flatMap((rows) =>
+      (rows as readonly string[]).filter((row) => !/: order \d+$/.test(row)),
     );
     return open.length === 0 ? null : open.join(', ');
   },
@@ -75,10 +71,8 @@ function orders(
         await page.getByRole('button', { name: 'Order' }).click();
       },
     },
-    observe: async (page, node) => ({
-      shown: await page.getByRole('listitem').allTextContents(),
-      ordered: book.orders.filter(({ customer }) => customer === node).map(({ item }) => item),
-    }),
+    observe: (page) => page.getByRole('listitem').allTextContents(),
+    observeServer: () => book.orders.map(({ customer, item }) => ({ customer, item })),
     workload: (rng, nodes) =>
       ['tea', 'milk', 'bread', 'jam'].map((args, i) => ({
         atMs: rng.int(0, 1000),

@@ -5,19 +5,28 @@ import type { FaultContext, FaultPolicy, FaultRule, Link, Verdict } from './type
 
 export const DELIVER_NOW: Verdict = { deliveries: [{ delayMs: 0 }], mayOvertake: false };
 
-/** Adds latency. Messages on one link still arrive in the order they were sent. */
-export function delay(params: { readonly minMs: number; readonly maxMs: number }): FaultPolicy {
-  const { minMs, maxMs } = params;
+/**
+ * Adds latency. Messages on one link still arrive in the order they were sent. With a
+ * `probability`, only some are late, such as the rare slow answer of a fast server.
+ */
+export function delay(params: {
+  readonly minMs: number;
+  readonly maxMs: number;
+  /** Default: every one is late. */
+  readonly probability?: number;
+}): FaultPolicy {
+  const { minMs, maxMs, probability } = params;
+  if (probability !== undefined) requireProbability(probability);
   requireDelay('minMs', minMs);
   requireDelay('maxMs', maxMs);
   if (maxMs < minMs) throw new RangeError('maxMs must not be less than minMs');
   return {
     kind: 'delay',
-    params: { minMs, maxMs },
-    apply: (current, _context, rng) => ({
-      ...current,
-      deliveries: postpone(current, rng.int(minMs, maxMs)),
-    }),
+    params: { minMs, maxMs, ...(probability !== undefined && { probability }) },
+    apply(current, _context, rng) {
+      if (probability !== undefined && rng.next() >= probability) return current;
+      return { ...current, deliveries: postpone(current, rng.int(minMs, maxMs)) };
+    },
   };
 }
 
