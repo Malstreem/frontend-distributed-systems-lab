@@ -7,9 +7,15 @@ export interface Server {
   readonly origin: string;
   /** Requests for anything but the page itself, as `METHOD path`. */
   readonly seen: string[];
+  /** What `/echo` answered. */
+  readonly echoed: string[];
 }
 
-async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function handle(
+  request: IncomingMessage,
+  response: ServerResponse,
+  echoed: string[],
+): Promise<void> {
   const { pathname, searchParams } = new URL(request.url!, 'http://localhost');
   const send = (body: string, type = 'text/plain', status = 200) =>
     response.writeHead(status, { 'content-type': type, 'x-extra': 'yes' }).end(body);
@@ -50,6 +56,7 @@ async function handle(request: IncomingMessage, response: ServerResponse): Promi
       const { 'content-type': type = 'none', 'x-mine': mine = 'none' } = request.headers;
       // The boundary of a form is random.
       const text = `${type}|${mine}|${body}`.replace(/-{4,}\w+/g, 'boundary');
+      echoed.push(`${request.method}|${text}`);
       return void send(`${request.method}|${text}`);
     }
     default:
@@ -63,12 +70,14 @@ export const test = base.extend<{ server: Server }>({
   // eslint-disable-next-line no-empty-pattern
   server: async ({}, use) => {
     const seen: string[] = [];
+    const echoed: string[] = [];
     const server = createServer((request, response) => {
       if (request.url !== '/') seen.push(`${request.method} ${request.url}`);
-      void handle(request, response);
+      void handle(request, response, echoed);
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    await use({ origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen });
+    const { port } = server.address() as AddressInfo;
+    await use({ origin: `http://127.0.0.1:${port}`, seen, echoed });
     server.closeAllConnections();
     server.close();
   },

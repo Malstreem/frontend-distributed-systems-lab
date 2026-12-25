@@ -30,8 +30,9 @@ interface TimerContext {
 
 /** Holds the page's timers and its clock. Neither moves unless the coordinator says so. */
 export class Timers {
-  #nowMs = 0;
-  #clockMs = 0;
+  #nowMs: number;
+  #clockMs: number;
+  readonly #startMs: number;
   readonly #context: TimerContext;
   readonly #waiting = new Map<TimerId, Timer>();
   readonly #handles = new Map<number, Timer>();
@@ -39,8 +40,9 @@ export class Timers {
   #nesting = 0;
   readonly #nextTask = new MessageChannel();
 
-  constructor(context: TimerContext) {
+  constructor(context: TimerContext, startMs: number) {
     this.#context = context;
+    this.#startMs = this.#nowMs = this.#clockMs = startMs;
     this.#nextTask.port1.onmessage = () => (this.#nesting = 0);
   }
 
@@ -68,7 +70,7 @@ export class Timers {
 
   /** All callbacks of one frame get the same time, however long the others took. */
   requestFrame(callback: FrameRequestCallback): number {
-    const run = () => callback.call(window, this.#nowMs);
+    const run = () => callback.call(window, this.#nowMs - this.#startMs);
     return this.#set('frame', run, FRAME_MS - (this.#nowMs % FRAME_MS));
   }
 

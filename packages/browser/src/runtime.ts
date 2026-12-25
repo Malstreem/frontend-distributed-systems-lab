@@ -14,6 +14,7 @@ import {
 } from '@fds/core/protocol';
 import { Apps } from './apps.js';
 import type { ChannelContext, Endpoint } from './channel.js';
+import { tellClosing } from './leaving.js';
 import { Requests } from './requests.js';
 import { Timers } from './timers.js';
 
@@ -30,13 +31,16 @@ export class Runtime implements NodeRuntime, ChannelContext {
   readonly apps: Apps;
   readonly runId: string;
   readonly endpoints = new Map<EndpointId, Endpoint>();
-  readonly timers = new Timers(this);
+  readonly timers: Timers;
   readonly requests: Requests;
 
   /** For error messages. */
   readonly #name: string;
+  readonly #life: number;
   readonly #arrivalTimeoutMs: number;
   readonly #controlsScripts: boolean;
+  /** The app's page may record events, but not ours. */
+  readonly #dispatchEvent = EventTarget.prototype.dispatchEvent;
   readonly #fetch = window.fetch.bind(window);
   readonly #setTimeout = window.setTimeout.bind(window);
   readonly #clearTimeout = window.clearTimeout.bind(window);
@@ -52,9 +56,12 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   constructor(config: RuntimeConfig) {
     const { apps, runId, arrivalTimeoutMs, controlsScripts = false, network } = config;
+    const { startMs = 0, life = 1 } = config;
     this.apps = new Apps(apps);
     this.#name = apps.map(({ node }) => node).join(', ');
     this.runId = runId;
+    this.#life = life;
+    this.timers = new Timers(this, startMs);
     this.#arrivalTimeoutMs = arrivalTimeoutMs;
     this.#controlsScripts = controlsScripts;
     this.requests = new Requests(this, network?.uncontrolled);
@@ -72,8 +79,9 @@ export class Runtime implements NodeRuntime, ChannelContext {
     });
   };
 
-  /** Numbers what each node creates, from 1. */
-  readonly nextId = (prefix: string): string => {
+  /** Numbers what each node creates, from 1. No id returns after the page was reopened. */
+  readonly nextId = (kind: string): string => {
+    const prefix = this.#life === 1 ? kind : kind.replace(/([/:])(\w*)$/, `$1${this.#life}.$2`);
     const id = (this.#lastIds.get(prefix) ?? 0) + 1;
     this.#lastIds.set(prefix, id);
     return `${prefix}${id}`;
@@ -165,6 +173,16 @@ export class Runtime implements NodeRuntime, ChannelContext {
   fail(step: number, id: RequestId, nowMs: number): Promise<NodeEffects> {
     this.beginStep(step, nowMs);
     this.requests.finish(id, 'fail');
+    return this.endStep(step);
+  }
+
+  async leave(step: number, nowMs: number): Promise<NodeEffects> {
+    this.beginStep(step, nowMs);
+    this.requests.startLeaving();
+    await tellClosing(
+      (target, event) => void this.#dispatchEvent.call(target, event),
+      () => this.#nextTask(),
+    );
     return this.endStep(step);
   }
 

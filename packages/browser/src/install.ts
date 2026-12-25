@@ -3,7 +3,8 @@ import { createChannelClass } from './channel.js';
 import { installClock } from './clock.js';
 import { installEvents } from './events.js';
 import { replace } from './replace.js';
-import { installFetch } from './requests.js';
+import { holdBackClosing } from './leaving.js';
+import { installBeacons, installFetch } from './requests.js';
 import { Runtime } from './runtime.js';
 import { installSignalTimeout, installTimers } from './timers.js';
 import { installXhr } from './xhr.js';
@@ -24,12 +25,15 @@ export function install(config: RuntimeConfig): NodeRuntime {
   reportConstruction(window, 'Worker', 'a Worker', (what) => runtime.unmanaged(what));
   reportConstruction(window, 'SharedWorker', 'a SharedWorker', (what) => runtime.unmanaged(what));
   installTimers(runtime.timers);
+  holdBackClosing();
   if (config.network) {
+    // Before `fetch` is replaced, because it needs the browser's own.
+    installBeacons(runtime.requests);
     installFetch(runtime.requests);
     installXhr(runtime);
     installSignalTimeout(runtime.timers);
   }
-  installClock(() => runtime.timers.clockMs, config.startDateMs);
+  installClock(() => runtime.timers.clockMs, config.startDateMs, config.startMs ?? 0);
 
   window.addEventListener('error', ({ error, message }) =>
     // Failed resource loads also fire `error`, but do not reach window without capture.
