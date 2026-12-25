@@ -7,6 +7,7 @@ import {
   type NodeHost,
   type NodeId,
   type OpOutcome,
+  type StartOptions,
   type UrlPattern,
 } from '@fds/core';
 import {
@@ -18,7 +19,7 @@ import {
   type RuntimeConfig,
   type TimerId,
 } from '@fds/core/protocol';
-import type { BrowserContext, Page } from '@playwright/test';
+import type { BrowserContext, Disposable, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -43,7 +44,8 @@ export interface PageHostOptions {
    */
   readonly events?: readonly string[];
   /**
-   * What the experiment can do on a page, by name. A thrown error is recorded as a failed
+   * What the experiment can do on a page, by name, besides the built-in `close`, `crash`,
+   * `reload` and `open`. A thrown error is recorded as a failed
    * operation, and a Playwright timeout as one that may or may not have taken effect.
    *
    * Timers do not fire and requests are not answered during an operation, so it should act and
@@ -84,6 +86,8 @@ export interface PageHostOptions {
 
 interface PageNode {
   readonly page: Page;
+  /** Installs the runtime whenever the page loads, with the settings of its current life. */
+  readonly script: Disposable;
   /** Only on a page that several nodes share. */
   readonly loader?: Loader;
   step: number;
@@ -162,12 +166,18 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
     return found;
   };
 
-  /** Opens a page with the runtime installed. Its boot step stays open. */
-  const open = async (node: NodeId, configs: RuntimeConfig['apps']): Promise<PageNode> => {
-    const page = await context.newPage();
+  /**
+   * Opens a page with the runtime installed, or loads it again if the node still has one. Its
+   * boot step stays open.
+   */
+  const open = async (
+    node: NodeId,
+    configs: RuntimeConfig['apps'],
+    { nowMs, life }: Pick<StartOptions, 'nowMs' | 'life'>,
+  ): Promise<PageNode> => {
+    const reloading = nodes.get(node);
+    const page = reloading?.page ?? (await context.newPage());
     const loader = apps && new Loader(page, configs);
-    const pageNode: PageNode = { page, step: BOOT_STEP, ...(loader && { loader }) };
-    nodes.set(node, pageNode);
     page.setDefaultTimeout(timeoutMs);
     const config: RuntimeConfig = {
       apps: configs,
@@ -177,15 +187,22 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       runId,
       arrivalTimeoutMs: timeoutMs,
       startDateMs: startDate.getTime(),
+      startMs: nowMs,
+      life,
     };
-    await page.addInitScript({
+    await reloading?.script.dispose();
+    const script = await page.addInitScript({
       content: `(() => {${runtimeScript};__fdsRuntime.installInFrame(${JSON.stringify(config)});})();`,
     });
+    const pageNode: PageNode = { page, script, step: BOOT_STEP, ...(loader && { loader }) };
+    nodes.set(node, pageNode);
     await loader?.install();
 
     // The load event does not come as long as a script of the page is held back.
     const waitUntil = loader ? 'commit' : 'load';
-    const response = await page.goto(typeof url === 'string' ? url : url(node), { waitUntil });
+    const response = await (reloading
+      ? page.reload({ waitUntil })
+      : page.goto(typeof url === 'string' ? url : url(node), { waitUntil }));
     if (response && response.status() >= 400) {
       throw new Error(`${response.url()} responded with status ${response.status()}`);
     }
@@ -246,10 +263,9 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       startDate: startDate.toISOString(),
     },
 
-    async start(node, { loadLater, nowMs }) {
-      if (nowMs > 0) throw new Error('The operation open is not supported on real pages yet');
+    async start(node, { loadLater, nowMs, life }) {
       if (!appConfigs) {
-        const opened = await open(node, [{ node }]);
+        const opened = await open(node, [{ node }], { nowMs, life });
         if (ready) await limit(ready(opened.page), `ready() for ${node}`);
         return command(opened, 'endStep', BOOT_STEP);
       }
@@ -265,14 +281,25 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
         await command(shared, 'beginStep', step, 0);
         return load(shared, node, step);
       }
-      const opened = await open(node, appConfigs);
+      const opened = await open(node, appConfigs, { nowMs, life });
       if (!comesWithPage && !loadLater) return load(opened, node, BOOT_STEP);
       await finish(opened);
       return command(opened, 'endStep', BOOT_STEP);
     },
 
-    async leave(_node, how) {
-      throw new Error(`The operation ${how} is not supported on real pages yet`);
+    async leave(node, how, nowMs) {
+      if (apps) throw new Error(`With apps, the operation ${how} is not supported`);
+      const pageNode = find(node);
+      // An app that crashes is not told, but what it did since its last step still counts.
+      const effects = await (how === 'crash'
+        ? command(pageNode, 'takeActions')
+        : command(pageNode, 'leave', ++pageNode.step, nowMs));
+      // A reload needs the same page again, because that keeps its session storage.
+      if (how !== 'reload') {
+        await limit(pageNode.page.close(), `Closing ${node}`);
+        nodes.delete(node);
+      }
+      return effects;
     },
 
     sharing: (node) => (apps ? Object.keys(apps) : [node]),

@@ -249,12 +249,6 @@ test.describe('broken infrastructure is an error, not a failure', () => {
   const cases: [string, string, Partial<PageExperiment>, RegExp][] = [
     ['a missing page', '', { url: '/missing' }, /status 404/],
     ['an unknown operation', app(''), { operations: {} }, /Unknown operation: go/],
-    [
-      'a crash, for now',
-      app(''),
-      { workload: () => [{ atMs: 0, node: 'a', op: 'crash' }] },
-      /crash is not supported on real pages yet/,
-    ],
     ['a page that closes', app(''), { operations: { go: (p) => p.close() } }, /closed/],
     ['a page that reloads', app(''), { operations: { go: (p) => p.reload() } }, /reload/],
     [

@@ -214,7 +214,7 @@ Rules:
 - `deliver` waits for the native message to arrive, with a wall-clock timeout. A timeout is `errored`, never `failed`: a slow machine must not look like an app bug.
 - A protocol version mismatch fails at boot.
 - Deliveries queued for a channel that has closed are recorded as `message.undeliverable`.
-- A page that closes, reloads or navigates during a run gives `errored`. The operations `close`, `crash`, `reload` and `open` will change this, see [CRASHES.md](CRASHES.md).
+- Tabs close, crash, reload and open through built-in operations, see [CRASHES.md](CRASHES.md). A page that closes, reloads or navigates by itself gives `errored`.
 
 ## 10. Contracts
 
