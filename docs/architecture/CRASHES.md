@@ -1,6 +1,6 @@
 # Tabs that close, crash and come back
 
-Status: **approved**. The operations work, both with in-memory nodes and on real pages. Of the [build order](#6-build-order), only the example is missing.
+Status: **implemented**, both for in-memory nodes and for real pages.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §9 (browser protocol).
 
 ## 1. The problem
@@ -130,6 +130,7 @@ Rules:
 
 - **A closed tab is missing from `states`.** So `converged()` compares only the open ones, and an invariant cannot mistake a closed tab for an empty one. We made that mistake in the simulation: shrinking removed the `open`, and the check complained about a tab that was merely closed.
 - **An operation on a closed tab fails**, as it does for an app that has not loaded. It does not end the run. The same goes for `open` on an open tab, so shrinking can remove one half of a pair.
+- **Invariants should count only operations that succeeded.** Shrinking can remove a `crash` and keep the `open`, so the tab starts closed and a click in it fails. In our own example, a check that ignored this made shrinking stop at that click instead of the bug.
 - **A reload loads the address the app is at**, which it may have changed itself. `open` starts at the address of the experiment again.
 - **A tab can start closed.** If the first of these four operations for a node is `open`, the node waits for it. That also tests tabs that join late.
 - **Settling skips closed tabs.** The framework does not reopen them, because that would hide a bug. The workload can.
@@ -181,7 +182,7 @@ Each step is one pull request with its own tests.
 | C1. Core. **Done** | The four operations, `leave`, closed tabs in `states`, trace events, `isolate`, in-memory nodes | For many seeds: runs repeat, every message is accounted for, no timer or answer reaches a closed tab, and failures shrink. Old experiments give the same traces |
 | C2. Browser. **Done** | The closing step, native events kept away, beacons, ids and clock of a later life | Parity tests agree with real tabs on the events and on what arrives |
 | C3. Playwright. **Done** | Closing, crashing, reloading and opening real pages | An app on three tabs that go away and come back gives the same trace in 20 of 20 runs |
-| C4. Example | The order form remembers unfinished orders: one version sends them twice after a crash, one does not. README | The broken one fails, shrinks and replays, and the correct one passes |
+| C4. Example. **Done** | The order form remembers unfinished orders: one version sends them twice after a crash, one does not. README | The broken one fails, shrinks and replays, and the correct one passes |
 
 The trace hash pinned in `tests/integration/counter.spec.ts` must not change in any step.
 

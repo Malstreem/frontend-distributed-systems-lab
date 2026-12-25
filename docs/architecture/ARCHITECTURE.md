@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page), [FETCH.md](FETCH.md) (network requests), [SHRINKING.md](SHRINKING.md) (smaller failures) and [CRASHES.md](CRASHES.md) (tabs that go away and come back, in progress).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page), [FETCH.md](FETCH.md) (network requests), [SHRINKING.md](SHRINKING.md) (smaller failures) and [CRASHES.md](CRASHES.md) (tabs that go away and come back).
 
 ## 1. Summary
 
@@ -312,7 +312,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Network requests (done), then shrinking (done) | Inspector, CLI, React helpers |
-| Playwright host and fixture | 4. Node crash, restart, partition (in progress) | Other ways to join microfrontends, such as Vite federation |
+| Playwright host and fixture | 4. Node crash, restart, partition (done) | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions
 
