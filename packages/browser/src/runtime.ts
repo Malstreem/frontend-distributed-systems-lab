@@ -11,7 +11,7 @@ import {
   type RequestId,
   type RuntimeConfig,
   type TimerId,
-} from '@fds/core/protocol';
+} from '@frontquake/core/protocol';
 import { Apps } from './apps.js';
 import type { ChannelContext, Endpoint } from './channel.js';
 import { tellClosing } from './leaving.js';

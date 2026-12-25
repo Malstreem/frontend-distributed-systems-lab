@@ -1,5 +1,5 @@
 {
-  "name": "@fds-examples/federated-shop",
+  "name": "@frontquake-examples/federated-shop",
   "version": "0.0.0",
   "private": true,
   "description": "Shop made of three apps on one page, joined by Module Federation. Does not import the framework.",

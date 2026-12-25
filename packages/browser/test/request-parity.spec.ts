@@ -1,4 +1,4 @@
-import type { NodeEffects } from '@fds/core/protocol';
+import type { NodeEffects } from '@frontquake/core/protocol';
 import { expect, logged, openNode, runCase, type Cases, type Node } from './pages.js';
 import { test } from './server.js';
 

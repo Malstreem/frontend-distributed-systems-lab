@@ -1,5 +1,5 @@
 {
-  "name": "@fds-tests/integration",
+  "name": "@frontquake-tests/integration",
   "version": "0.0.0",
   "private": true,
   "description": "Experiments on real browser pages.",
@@ -10,12 +10,12 @@
     "test": "playwright test"
   },
   "devDependencies": {
-    "@fds-examples/federated-shop": "workspace:*",
-    "@fds-examples/multi-tab-counter": "workspace:*",
-    "@fds-examples/order-form": "workspace:*",
-    "@fds-examples/shared-draft": "workspace:*",
-    "@fds/core": "workspace:*",
-    "@fds/playwright": "workspace:*",
+    "@frontquake-examples/federated-shop": "workspace:*",
+    "@frontquake-examples/multi-tab-counter": "workspace:*",
+    "@frontquake-examples/order-form": "workspace:*",
+    "@frontquake-examples/shared-draft": "workspace:*",
+    "@frontquake/core": "workspace:*",
+    "@frontquake/playwright": "workspace:*",
     "@playwright/test": "1.65.0"
   }
 }

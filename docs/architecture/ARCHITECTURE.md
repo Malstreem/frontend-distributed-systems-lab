@@ -35,9 +35,9 @@ The last row covers a synchronous app with delay, drop and duplication. It does 
 | Proposal | Recommendation | Ref |
 |---|---|---|
 | Browser package integrates fault policies | All decisions happen in the coordinator. The browser only executes them | D1 |
-| Orchestration lives in `@fds/playwright` | The run loop lives in `core` behind a `NodeHost` interface. Playwright implements it | D5 |
+| Orchestration lives in `@frontquake/playwright` | The run loop lives in `core` behind a `NodeHost` interface. Playwright implements it | D5 |
 | Linear chain: playwright → browser → core | A triangle. Playwright needs `core` directly, and uses `browser` as a prebuilt script, not a library | D5 |
-| Possibly a separate protocol package | Not now. Use a `@fds/core/protocol` subpath | D6 |
+| Possibly a separate protocol package | Not now. Use a `@frontquake/core/protocol` subpath | D6 |
 | Nodes are "pages or contexts" | Node ≠ page ≠ context. A node is a logical participant with a host | D7 |
 | Seed + config is enough to replay | Also record every decision, and verify the replay by comparing traces | D4 |
 | "Eventual convergence" is one invariant | It needs a fault-free settle phase first, and convergence alone misses lost updates | D8 |
@@ -60,20 +60,20 @@ Otherwise the proposal holds up: three packages, a browser-free core, and a grap
 
 ```mermaid
 flowchart TD
-  user["User test (Playwright Test)"] --> pw["@fds/playwright<br/>NodeHost over Playwright, fixture, artifact files"]
-  pw -->|"imports"| core["@fds/core<br/>coordinator loop, clock, RNG, faults, trace, invariants"]
-  pw -->|"loads prebuilt script"| inj["@fds/browser/inject<br/>self-contained IIFE"]
-  inj -.->|"built from"| br["@fds/browser<br/>channel shim, inbox, step control"]
-  br -->|"imports types and version only"| proto["@fds/core/protocol"]
+  user["User test (Playwright Test)"] --> pw["@frontquake/playwright<br/>NodeHost over Playwright, fixture, artifact files"]
+  pw -->|"imports"| core["@frontquake/core<br/>coordinator loop, clock, RNG, faults, trace, invariants"]
+  pw -->|"loads prebuilt script"| inj["@frontquake/browser/inject<br/>self-contained IIFE"]
+  inj -.->|"built from"| br["@frontquake/browser<br/>channel shim, inbox, step control"]
+  br -->|"imports types and version only"| proto["@frontquake/core/protocol"]
   proto -.->|"subpath of"| core
-  sim["@fds/core/testing<br/>in-memory NodeHost"] -.->|"subpath of"| core
+  sim["@frontquake/core/testing<br/>in-memory NodeHost"] -.->|"subpath of"| core
 ```
 
 | Package | Owns | Must not contain |
 |---|---|---|
-| `@fds/core` | Run loop, virtual clock, seeded RNG, fault engine, event model, recorder, invariants, protocol types | DOM or Node.js APIs, Playwright, file I/O |
-| `@fds/browser` | `BroadcastChannel` replacement, held-message inbox, quiet detection, stray detection | Fault decisions, RNG, scheduling, Playwright |
-| `@fds/playwright` | Page lifecycle, script injection, operation and observation callbacks, fixture, writing trace files | Scheduling or fault logic |
+| `@frontquake/core` | Run loop, virtual clock, seeded RNG, fault engine, event model, recorder, invariants, protocol types | DOM or Node.js APIs, Playwright, file I/O |
+| `@frontquake/browser` | `BroadcastChannel` replacement, held-message inbox, quiet detection, stray detection | Fault decisions, RNG, scheduling, Playwright |
+| `@frontquake/playwright` | Page lifecycle, script injection, operation and observation callbacks, fixture, writing trace files | Scheduling or fault logic |
 
 **Circular dependencies.** None as drawn. The likely routes to one are `core` importing browser types for the protocol (prevented because `core` owns the protocol) and `browser` importing test helpers from `playwright` (prevented by lint).
 
@@ -91,7 +91,7 @@ flowchart TD
 
 That only `core` contains fault and scheduling logic cannot be checked fully by a tool. Reviewers need to watch for it.
 
-`@fds/core/testing` runs the same coordinator against in-memory nodes, so properties can be tested across thousands of seeds without launching a browser. It supplements the real-browser tests and does not replace them.
+`@frontquake/core/testing` runs the same coordinator against in-memory nodes, so properties can be tested across thousands of seeds without launching a browser. It supplements the real-browser tests and does not replace them.
 
 ## 6. Scheduling across Node.js and browsers
 
@@ -192,7 +192,7 @@ sequenceDiagram
 - **Payload path:** page to page over the native channel, held at the receiver. Structured-clone data such as `Map` and `ArrayBuffer` survives, and `DataCloneError` is thrown synchronously as usual.
 - **Control path:** coordinator to page through `page.evaluate`; the step result is its return value. Page to coordinator, outside a step, is not needed: a page keeps what it did in order, and every reply includes what happened since the last one, with strays marked.
 
-The shim posts on a prefixed channel name (`fds:<runId>:<name>`), so uninstrumented code never sees an envelope. It also listens on the original name, to report traffic from unmanaged senders.
+The shim posts on a prefixed channel name (`frontquake:<runId>:<name>`), so uninstrumented code never sees an envelope. It also listens on the original name, to report traffic from unmanaged senders.
 
 ### 9.2 Messages
 
@@ -246,11 +246,11 @@ Notes:
 ### Developer-facing API
 
 ```ts
-import { test, expect } from '@fds/playwright';
-import { converged, delay, drop } from '@fds/core';
+import { test, expect } from '@frontquake/playwright';
+import { converged, delay, drop } from '@frontquake/core';
 
-test('counter converges after message loss', async ({ fds }) => {
-  const result = await fds.run({
+test('counter converges after message loss', async ({ frontquake }) => {
+  const result = await frontquake.run({
     name: 'gcounter-drop',
     seed: 42,
     url: (tab) => `/?variant=gcounter&tab=${tab}`,
@@ -318,7 +318,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **Need a decision before anything is published**
 
-- **Q2. Package scope.** Do you control `@fds` on npm? The three package names return 404, which does *not* show that the scope is free. Everything stays `private` until this is settled.
+- **Q2. Package scope.** The packages are named `@frontquake/*`, because `@fds` is taken on npm. The scope looked free in December 2026, but is not registered yet. Everything stays `private` until it is.
 
 **Still open after the MVP**
 

@@ -13,7 +13,7 @@ export default defineConfig([
     // One self-contained script, injected into pages before their own code runs.
     entry: { inject: 'src/index.ts' },
     format: ['iife'],
-    globalName: '__fdsRuntime',
+    globalName: '__frontquakeRuntime',
     platform: 'browser',
     target: 'es2022',
     noExternal: [/.*/],

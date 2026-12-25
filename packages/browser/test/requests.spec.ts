@@ -1,4 +1,4 @@
-import type { NodeEffects, RuntimeConfig } from '@fds/core/protocol';
+import type { NodeEffects, RuntimeConfig } from '@frontquake/core/protocol';
 import type { BrowserContext } from '@playwright/test';
 import { expect, openNode, ORIGIN, serve, step, type Node } from './pages.js';
 import { test, type Server } from './server.js';
@@ -294,7 +294,7 @@ test('blames a stream on the app that asked for it', async ({ context, server })
   const node = await open(context, server, { apps });
   await step(node, 1, () => {
     const globalEval = eval;
-    globalEval("void fetch('/stream');\n//# sourceURL=http://fds.test/b.js");
+    globalEval("void fetch('/stream');\n//# sourceURL=http://frontquake.test/b.js");
   });
   expect(await node.runtime.send(2, 'b/r1', 0)).toMatchObject([
     { type: 'request-handled' },

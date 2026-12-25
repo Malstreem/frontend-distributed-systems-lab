@@ -1,5 +1,5 @@
-import { patternSource, type NodeId, type UrlPattern } from '@fds/core';
-import { LOAD_PATH, LOADED_ALL, type AppConfig } from '@fds/core/protocol';
+import { patternSource, type NodeId, type UrlPattern } from '@frontquake/core';
+import { LOAD_PATH, LOADED_ALL, type AppConfig } from '@frontquake/core/protocol';
 import type { Page, Request, Route } from '@playwright/test';
 import { setTimeout as sleep } from 'node:timers/promises';
 

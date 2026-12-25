@@ -7,7 +7,7 @@ import {
   type Json,
   type PlannedOp,
   type TraceEventType,
-} from '@fds/core';
+} from '@frontquake/core';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test, type PageExperiment, type PageRunResult } from '../src/index.js';
 
@@ -116,10 +116,10 @@ const lastState = (result: PageRunResult, node: string) =>
   (events(result, 'state.changed', node).at(-1)!.data as unknown as { state: State }).state;
 
 for (const how of ['close', 'reload', 'crash'] as const) {
-  test(`${how}: what the app notices, and what is left of the tab`, async ({ fds }) => {
+  test(`${how}: what the app notices, and what is left of the tab`, async ({ frontquake }) => {
     const seen: string[] = [];
     const plan = [op(0, 'a', 'write', 'x'), op(100, 'a', how), op(1000, 'a', 'open')];
-    const result = await fds.run(experiment(plan, {}, seen));
+    const result = await frontquake.run(experiment(plan, {}, seen));
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     const isTold = how !== 'crash';
     expect(seen).toEqual(isTold ? ['/left a'] : []);
@@ -141,7 +141,7 @@ for (const how of ['close', 'reload', 'crash'] as const) {
   });
 }
 
-test('a tab can come and go many times, and still works', async ({ fds }) => {
+test('a tab can come and go many times, and still works', async ({ frontquake }) => {
   const plan = [
     op(0, 'a', 'reload'),
     op(10, 'a', 'reload'),
@@ -152,7 +152,7 @@ test('a tab can come and go many times, and still works', async ({ fds }) => {
     op(60, 'b', 'write', 'y'),
     op(70, 'a', 'order'),
   ];
-  const result = await fds.run(experiment(plan));
+  const result = await frontquake.run(experiment(plan));
   expect(result).toMatchObject({ verdict: 'passed', problems: [] });
   expect(lastState(result, 'a')).toMatchObject({
     lines: ['x'],
@@ -165,9 +165,9 @@ test('a tab can come and go many times, and still works', async ({ fds }) => {
   ]);
 });
 
-test('a reload stays on the page the app has moved to', async ({ fds }) => {
+test('a reload stays on the page the app has moved to', async ({ frontquake }) => {
   const urls: string[] = [];
-  const result = await fds.run(
+  const result = await frontquake.run(
     experiment([op(0, 'a', 'move'), op(5, 'a', 'reload')], {
       nodes: ['a'],
       ready: async (page) => void urls.push(new URL(page.url()).pathname),
@@ -177,14 +177,14 @@ test('a reload stays on the page the app has moved to', async ({ fds }) => {
   expect(urls).toEqual(['/', '/elsewhere']);
 });
 
-test('the clock goes on while a tab is away', async ({ fds }) => {
+test('the clock goes on while a tab is away', async ({ frontquake }) => {
   const html = `<!doctype html><output></output><script>
     const log = (what) => { localStorage.log = (localStorage.log ?? '') + what + Date.now() % 100000 + ' '; };
     log('opened ');
     addEventListener('pagehide', () => log('left '));
     document.querySelector('output').textContent = localStorage.log;
   </script>`;
-  const result = await fds.run(
+  const result = await frontquake.run(
     experiment([op(100, 'a', 'close'), op(700, 'a', 'open')], {
       nodes: ['a'],
       observe: (page) => page.locator('output').textContent(),
@@ -199,9 +199,9 @@ test('the clock goes on while a tab is away', async ({ fds }) => {
   });
 });
 
-test('a tab that is gone leaves no page behind', async ({ fds }) => {
+test('a tab that is gone leaves no page behind', async ({ frontquake }) => {
   const plan = [op(0, 'a', 'crash'), op(5, 'c', 'close'), op(10, 'b', 'reload')];
-  const result = await fds.run(
+  const result = await frontquake.run(
     experiment(plan, {
       nodes: ['a', 'b', 'c'],
       observe: async (page) => page.context().pages().length,
@@ -211,15 +211,15 @@ test('a tab that is gone leaves no page behind', async ({ fds }) => {
   expect(events(result, 'state.changed', 'b').at(-1)!.data).toEqual({ state: 1 });
 });
 
-test('a tab can open late', async ({ fds }) => {
+test('a tab can open late', async ({ frontquake }) => {
   const plan = [op(5, 'a', 'write', 'early'), op(50, 'b', 'open'), op(60, 'a', 'write', 'late')];
-  const result = await fds.run(experiment(plan));
+  const result = await frontquake.run(experiment(plan));
   expect(result.verdict).toBe('passed');
   expect(lastState(result, 'b').heard).toEqual(['late']);
   expect(events(result, 'endpoint.opened', 'b')[0]!.data).toMatchObject({ endpoint: 'b/ep1' });
 });
 
-test('a crash does not hide what the app did outside a step', async ({ fds }) => {
+test('a crash does not hide what the app did outside a step', async ({ frontquake }) => {
   const plan = [op(0, 'a', 'late'), op(5, 'b', 'order'), op(10, 'a', 'crash')];
   const waiting = experiment(plan, {
     prepareContext: async (context) => {
@@ -231,12 +231,14 @@ test('a crash does not hide what the app did outside a step', async ({ fds }) =>
       });
     },
   });
-  const result = await fds.run(waiting);
+  const result = await frontquake.run(waiting);
   expect(result.verdict).toBe('inconclusive');
   expect(result.problems).toContain('a acted outside a controlled step (send)');
 });
 
-test('an order may or may not have reached the server when its tab crashes', async ({ fds }) => {
+test('an order may or may not have reached the server when its tab crashes', async ({
+  frontquake,
+}) => {
   const network = { faults: [{ policy: delay({ minMs: 100, maxMs: 100 }) }] };
   for (const [crashMs, expected] of [
     [50, []],
@@ -244,29 +246,29 @@ test('an order may or may not have reached the server when its tab crashes', asy
   ] as const) {
     const seen: string[] = [];
     const plan = [op(0, 'a', 'order'), op(crashMs, 'a', 'crash'), op(500, 'a', 'open')];
-    const result = await fds.run(experiment(plan, { network }, seen));
+    const result = await frontquake.run(experiment(plan, { network }, seen));
     expect(result.verdict).toBe('passed');
     expect(seen).toEqual(expected);
     expect(lastState(result, 'a').orders).toEqual([]);
   }
 });
 
-test('isolate cuts a tab off for a while', async ({ fds }) => {
+test('isolate cuts a tab off for a while', async ({ frontquake }) => {
   const plan = [0, 100, 200].flatMap((atMs) =>
     ['a', 'b'].map((node) => op(atMs, node, 'write', `${node}${atMs}`)),
   );
   const faults = isolate('a', { fromMs: 50, untilMs: 150 });
-  const result = await fds.run(experiment(plan, { faults }));
+  const result = await frontquake.run(experiment(plan, { faults }));
   expect(lastState(result, 'a').heard).toEqual(['b came', 'b0', 'b200']);
   expect(lastState(result, 'b').heard).toEqual(['a0', 'a200']);
 });
 
-test('is refused for apps that share a page', async ({ fds }) => {
+test('is refused for apps that share a page', async ({ frontquake }) => {
   for (const nodes of [['a'], ['a', 'b']]) {
     const apps = Object.fromEntries(
       nodes.map((node, i) => [node, i === 0 ? {} : { code: `**/${node}.js` }]),
     );
-    const result = await fds.run(experiment([op(0, 'a', 'crash')], { nodes, apps }));
+    const result = await frontquake.run(experiment([op(0, 'a', 'crash')], { nodes, apps }));
     expect(result.verdict).toBe('errored');
     expect(result.problems[0]).toMatch(/operation crash is not supported/);
   }
@@ -309,19 +311,21 @@ const random = (seed: number) =>
 
 test.describe('three tabs that go away and come back, under faults', () => {
   for (const seed of [1, 2, 3, 4]) {
-    test(`give the same trace every time, seed ${seed}`, async ({ fds }) => {
-      const recorded = await fds.run(random(seed));
+    test(`give the same trace every time, seed ${seed}`, async ({ frontquake }) => {
+      const recorded = await frontquake.run(random(seed));
       expect(recorded.problems).toEqual([]);
       expect(events(recorded, 'node.closed')).toHaveLength(3);
       for (let i = 0; i < 5; i++) {
-        const { comparison } = await fds.replay(random(seed), recorded.trace);
+        const { comparison } = await frontquake.replay(random(seed), recorded.trace);
         expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
       }
     });
   }
 });
 
-test('a line lost in a crash shrinks to the write, the crash and the return', async ({ fds }) => {
+test('a line lost in a crash shrinks to the write, the crash and the return', async ({
+  frontquake,
+}) => {
   const plan = [
     op(0, 'b', 'write', 'b1'),
     op(100, 'a', 'write', 'a1'),
@@ -331,8 +335,8 @@ test('a line lost in a crash shrinks to the write, the crash and the return', as
     op(900, 'a', 'open'),
   ];
   const failing = experiment(plan, { invariants: [everyLineKept] });
-  const { smallest, only } = await fds.shrink(failing);
+  const { smallest, only } = await frontquake.shrink(failing);
   expect(only.operations.map(({ op: name }) => name)).toEqual(['write', 'crash', 'open']);
-  const { comparison } = await fds.replay(failing, smallest.traceFile);
+  const { comparison } = await frontquake.replay(failing, smallest.traceFile);
   expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
 });

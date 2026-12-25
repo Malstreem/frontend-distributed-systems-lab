@@ -1,11 +1,11 @@
-import type { AppConfig, NodeAction, NodeEffects } from '@fds/core/protocol';
+import type { AppConfig, NodeAction, NodeEffects } from '@frontquake/core/protocol';
 import type { BrowserContext } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { expect, openNode, ORIGIN, serve, step, test, type Node } from './pages.js';
 
 const SHELL: AppConfig = { node: 'shell' };
 const CATALOGUE: AppConfig = { node: 'catalogue', code: '/catalogue/' };
-const CART: AppConfig = { node: 'cart', code: 'fds.test/cart/|^webpack://cart/.*js$' };
+const CART: AppConfig = { node: 'cart', code: 'frontquake.test/cart/|^webpack://cart/.*js$' };
 
 declare global {
   interface Window {
@@ -56,7 +56,7 @@ test.describe('the app that is acting', () => {
       port2.postMessage(0);
     }`,
     'after fetch': `window.run = async () => { await (await fetch('/')).text(); send('cart:x'); }`,
-    'in code from eval with a name': `eval("window.run = () => send('cart:x')\\n//# sourceURL=http://fds.test/catalogue/a.js?1")`,
+    'in code from eval with a name': `eval("window.run = () => send('cart:x')\\n//# sourceURL=http://frontquake.test/catalogue/a.js?1")`,
     'deep in a recursion': `const down = (n) => (n ? down(n - 1) : send('cart:x')); window.run = () => down(500)`,
   };
   for (const [name, code] of Object.entries(inCatalogue)) {

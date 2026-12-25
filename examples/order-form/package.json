@@ -1,5 +1,5 @@
 {
-  "name": "@fds-examples/order-form",
+  "name": "@frontquake-examples/order-form",
   "version": "0.0.0",
   "private": true,
   "description": "Order form that tries again when no answer comes, even after a crash. Does not import the framework.",

@@ -18,10 +18,10 @@ describe('packages', () => {
   // Adding a package or dependency is an architecture decision: record it in
   // docs/architecture/DECISIONS.md, then update this list.
   const allowed: Record<string, { dependencies: string[]; peerDependencies: string[] }> = {
-    browser: { dependencies: ['@fds/core'], peerDependencies: [] },
+    browser: { dependencies: ['@frontquake/core'], peerDependencies: [] },
     core: { dependencies: [], peerDependencies: [] },
     playwright: {
-      dependencies: ['@fds/browser', '@fds/core'],
+      dependencies: ['@frontquake/browser', '@frontquake/core'],
       peerDependencies: ['@playwright/test'],
     },
   };
@@ -84,11 +84,11 @@ describe('lint rules', () => {
   it.each([
     [core, './rng.js'],
     [browser, './preview.js'],
-    [browser, '@fds/core/protocol'],
+    [browser, '@frontquake/core/protocol'],
     [playwright, './host.js'],
     [playwright, 'node:fs'],
-    [playwright, '@fds/core'],
-    [playwright, '@fds/core/protocol'],
+    [playwright, '@frontquake/core'],
+    [playwright, '@frontquake/core/protocol'],
     [playwright, '@playwright/test'],
     [example, './counters.js'],
   ])('%s may import %s', async (file, name) => {
@@ -97,24 +97,24 @@ describe('lint rules', () => {
 
   it.each([
     [core, 'node:fs'],
-    [core, '@fds/browser'],
+    [core, '@frontquake/browser'],
     [core, '@playwright/test'],
     [core, 'react'],
     [core, '../../browser/src/runtime.js'],
     [protocol, './rng.js'],
     [protocol, 'react'],
-    [browser, '@fds/core'],
-    [browser, '@fds/core/testing'],
-    [browser, '@fds/playwright'],
+    [browser, '@frontquake/core'],
+    [browser, '@frontquake/core/testing'],
+    [browser, '@frontquake/playwright'],
     [browser, '@playwright/test'],
     [browser, 'node:fs'],
     [browser, '../../core/src/run.js'],
-    [playwright, '@fds/browser'],
-    [playwright, '@fds/core/testing'],
+    [playwright, '@frontquake/browser'],
+    [playwright, '@frontquake/core/testing'],
     [playwright, 'react'],
     [playwright, '../../browser/dist/index.js'],
-    [example, '@fds/core'],
-    [example, '@fds/playwright'],
+    [example, '@frontquake/core'],
+    [example, '@frontquake/playwright'],
   ])('%s may not import %s', async (file, name) => {
     expect(await violations(file, importing(name))).not.toEqual([]);
     expect(await violations(file, `import type { x } from '${name}';`)).not.toEqual([]);

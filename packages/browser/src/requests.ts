@@ -1,4 +1,4 @@
-import type { NodeAction, NodeId, RequestId } from '@fds/core/protocol';
+import type { NodeAction, NodeId, RequestId } from '@frontquake/core/protocol';
 import type { Apps } from './apps.js';
 import { installBeacon } from './leaving.js';
 import { replace } from './replace.js';

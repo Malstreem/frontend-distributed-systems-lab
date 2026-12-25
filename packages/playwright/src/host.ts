@@ -9,7 +9,7 @@ import {
   type OpOutcome,
   type StartOptions,
   type UrlPattern,
-} from '@fds/core';
+} from '@frontquake/core';
 import {
   BOOT_STEP,
   PROTOCOL_VERSION,
@@ -18,7 +18,7 @@ import {
   type RequestId,
   type RuntimeConfig,
   type TimerId,
-} from '@fds/core/protocol';
+} from '@frontquake/core/protocol';
 import type { BrowserContext, Disposable, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -98,7 +98,7 @@ const TIMEOUT_MARGIN_MS = 1000;
 const DEFAULT_START_DATE = '2025-01-01T00:00:00Z';
 
 const runtimeScript = readFileSync(
-  createRequire(import.meta.url).resolve('@fds/browser/inject'),
+  createRequire(import.meta.url).resolve('@frontquake/browser/inject'),
   'utf8',
 );
 let runs = 0;
@@ -192,7 +192,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
     };
     await reloading?.script.dispose();
     const script = await page.addInitScript({
-      content: `(() => {${runtimeScript};__fdsRuntime.installInFrame(${JSON.stringify(config)});})();`,
+      content: `(() => {${runtimeScript};__frontquakeRuntime.installInFrame(${JSON.stringify(config)});})();`,
     });
     const pageNode: PageNode = { page, script, step: BOOT_STEP, ...(loader && { loader }) };
     nodes.set(node, pageNode);

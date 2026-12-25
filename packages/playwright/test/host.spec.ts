@@ -8,7 +8,7 @@ import {
   type NodeHost,
   type PlannedOp,
   type TraceEventType,
-} from '@fds/core';
+} from '@frontquake/core';
 import { readFile } from 'node:fs/promises';
 import {
   createPageHost,
@@ -18,7 +18,7 @@ import {
   type PageRunResult,
 } from '../src/index.js';
 
-const test = base.extend({ baseURL: 'http://fds.test' });
+const test = base.extend({ baseURL: 'http://frontquake.test' });
 
 /** An app that lists what it receives and has one button. */
 const app = (onClick: string, extra = '') => `<!doctype html><title>app</title>
@@ -46,7 +46,7 @@ function experiment(html: string, overrides: Partial<PageExperiment> = {}): Page
     faults: [],
     invariants: [],
     prepareContext: (context) =>
-      context.route('http://fds.test/**', (route) =>
+      context.route('http://frontquake.test/**', (route) =>
         new URL(route.request().url()).pathname === '/'
           ? route.fulfill({ contentType: 'text/html', body: html })
           : route.fulfill({ status: 404 }),
@@ -58,8 +58,8 @@ function experiment(html: string, overrides: Partial<PageExperiment> = {}): Page
 const events = ({ trace }: PageRunResult, type: TraceEventType) =>
   trace.events.filter((event) => event.type === type);
 
-test('drives real pages with clicks and records what happens', async ({ fds }) => {
-  const result = await fds.run(
+test('drives real pages with clicks and records what happens', async ({ frontquake }) => {
+  const result = await frontquake.run(
     experiment(app(`channel.postMessage('x')`), {
       workload: () => [go(0), go(5, 'b')],
     }),
@@ -79,28 +79,31 @@ test('drives real pages with clicks and records what happens', async ({ fds }) =
 });
 
 test('saves a trace that replays identically, or shows where a changed app diverges', async ({
-  fds,
+  frontquake,
 }) => {
   const original = experiment(app(`channel.postMessage('x')`));
-  const recorded = await fds.run(original);
+  const recorded = await frontquake.run(original);
   expect(parseTrace(await readFile(recorded.traceFile, 'utf8'))).toEqual(recorded.trace);
 
-  const same = await fds.replay(original, recorded.traceFile);
+  const same = await frontquake.replay(original, recorded.traceFile);
   expect(same.comparison).toEqual({ identical: true });
   expect(same.result.traceFile).not.toBe(recorded.traceFile);
 
-  const changed = await fds.replay(experiment(app(`channel.postMessage('y')`)), recorded.trace);
+  const changed = await frontquake.replay(
+    experiment(app(`channel.postMessage('y')`)),
+    recorded.trace,
+  );
   expect(formatComparison(changed.comparison)).toMatch(/recorded .*"x"[^]*replayed .*"y"/);
 });
 
-test('starts every run without storage from the last one', async ({ fds }) => {
+test('starts every run without storage from the last one', async ({ frontquake }) => {
   const counting = experiment(app(''), {
     observe: (page) =>
       page.evaluate(() => (localStorage['visits'] = `${Number(localStorage['visits'] ?? 0) + 1}`)),
     workload: () => [],
     allowStrays: true,
   });
-  const [first, second] = [await fds.run(counting), await fds.run(counting)];
+  const [first, second] = [await frontquake.run(counting), await frontquake.run(counting)];
   expect(second.trace.hash).toBe(first.trace.hash);
 });
 
@@ -111,8 +114,8 @@ test.describe('timers on real pages', () => {
     `let clicks = 0, timer;`,
   );
 
-  test('run a debounce once, after the last click', async ({ fds }) => {
-    const result = await fds.run(
+  test('run a debounce once, after the last click', async ({ frontquake }) => {
+    const result = await frontquake.run(
       experiment(debounced, { workload: () => [go(0), go(200), go(450)] }),
     );
     expect(result).toMatchObject({ verdict: 'passed', problems: [], waitingTimers: [] });
@@ -124,7 +127,7 @@ test.describe('timers on real pages', () => {
     });
   });
 
-  test('give the same trace every time, under faults', async ({ fds }) => {
+  test('give the same trace every time, under faults', async ({ frontquake }) => {
     const both = experiment(debounced, {
       seed: 7,
       workload: (rng) => ['a', 'b', 'a', 'b'].map((node) => go(rng.int(0, 600), node)),
@@ -133,17 +136,17 @@ test.describe('timers on real pages', () => {
         { policy: duplicate({ probability: 0.5, gapMs: 100 }) },
       ],
     });
-    const recorded = await fds.run(both);
+    const recorded = await frontquake.run(both);
     expect(events(recorded, 'timer.fired').length).toBeGreaterThan(1);
     for (let i = 0; i < 4; i++) {
-      const { comparison } = await fds.replay(both, recorded.trace);
+      const { comparison } = await frontquake.replay(both, recorded.trace);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
 
-  test('let a polling app finish, within the limits of the experiment', async ({ fds }) => {
+  test('let a polling app finish, within the limits of the experiment', async ({ frontquake }) => {
     const polling = app('', `setInterval(() => channel.postMessage('.'), 1000);`);
-    const result = await fds.run(
+    const result = await frontquake.run(
       experiment(polling, {
         nodes: ['a', 'b'],
         workload: () => [],
@@ -159,21 +162,25 @@ test.describe('timers on real pages', () => {
     ]);
   });
 
-  test('mention timers that never fired, even if the run passed', async ({ fds }, testInfo) => {
-    const result = await fds.run(experiment(app(`setTimeout(() => {}, 60_000)`)));
+  test('mention timers that never fired, even if the run passed', async ({
+    frontquake,
+  }, testInfo) => {
+    const result = await frontquake.run(experiment(app(`setTimeout(() => {}, 60_000)`)));
     expect(result.verdict).toBe('passed');
     expect(testInfo.attachments.map(({ body }) => String(body))).toEqual([
       expect.stringContaining('The next one was due at 60000ms on a.'),
     ]);
   });
 
-  test('show the time of the step, from a date that can be chosen', async ({ fds }) => {
+  test('show the time of the step, from a date that can be chosen', async ({ frontquake }) => {
     const clock = app(
       `const show = () => { output.textContent += new Date().toISOString().slice(0, -1) + ' '; };
        show(); setTimeout(show, 250);`,
     );
     const shown = async (overrides: Partial<PageExperiment>) => {
-      const result = await fds.run(experiment(clock, { workload: () => [go(1500)], ...overrides }));
+      const result = await frontquake.run(
+        experiment(clock, { workload: () => [go(1500)], ...overrides }),
+      );
       return events(result, 'state.changed').at(-1)!.data;
     };
     expect(await shown({})).toEqual({ state: '2025-01-01T00:00:01.500 2025-01-01T00:00:01.750 ' });
@@ -203,19 +210,19 @@ test.describe('uncontrolled activity makes a run inconclusive', () => {
     ],
   ];
   for (const [name, html, problem] of cases) {
-    test(name, async ({ fds }) => {
-      const result = await fds.run(experiment(html, { quietMs: 500 }));
+    test(name, async ({ frontquake }) => {
+      const result = await frontquake.run(experiment(html, { quietMs: 500 }));
       expect(result).toMatchObject({ verdict: 'inconclusive', problems: [problem] });
-      const allowed = await fds.run(experiment(html, { allowStrays: true }));
+      const allowed = await frontquake.run(experiment(html, { allowStrays: true }));
       expect(allowed).toMatchObject({ verdict: 'passed', problems: [] });
     });
   }
 });
 
 test('records failed and timed-out operations without blaming the infrastructure', async ({
-  fds,
+  frontquake,
 }) => {
-  const result = await fds.run(
+  const result = await frontquake.run(
     experiment(app(''), {
       timeoutMs: 300,
       operations: {
@@ -239,9 +246,11 @@ test('records failed and timed-out operations without blaming the infrastructure
   ]);
 });
 
-test('refuses an operation with the name of a built-in one', async ({ fds }) => {
+test('refuses an operation with the name of a built-in one', async ({ frontquake }) => {
   const operations = { open: async () => {} };
-  await expect(fds.run(experiment(app(''), { operations }))).rejects.toThrow(/open is built in/);
+  await expect(frontquake.run(experiment(app(''), { operations }))).rejects.toThrow(
+    /open is built in/,
+  );
 });
 
 test.describe('broken infrastructure is an error, not a failure', () => {
@@ -266,8 +275,10 @@ test.describe('broken infrastructure is an error, not a failure', () => {
     ['state that is not JSON', app(''), { observe: async () => NaN }, /Not valid JSON/],
   ];
   for (const [name, html, overrides, problem] of cases) {
-    test(name, async ({ fds }) => {
-      const result = await fds.run(experiment(html, { invariants: [failing], ...overrides }));
+    test(name, async ({ frontquake }) => {
+      const result = await frontquake.run(
+        experiment(html, { invariants: [failing], ...overrides }),
+      );
       expect(result.verdict).toBe('errored');
       expect(result.problems[0]).toMatch(problem);
       expect(result.violations).toEqual([]);
@@ -299,8 +310,8 @@ test.describe('broken infrastructure is an error, not a failure', () => {
   });
 });
 
-test('drops messages without leaving them in the page', async ({ fds }) => {
-  const result = await fds.run(
+test('drops messages without leaving them in the page', async ({ frontquake }) => {
+  const result = await frontquake.run(
     experiment(app(`channel.postMessage('x')`), {
       faults: [{ policy: drop({ probability: 1 }) }],
     }),

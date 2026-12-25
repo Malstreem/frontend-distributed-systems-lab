@@ -8,8 +8,8 @@ import {
   reorder,
   type Invariant,
   type TraceEventType,
-} from '@fds/core';
-import { expect, test, type PageExperiment, type PageRunResult } from '@fds/playwright';
+} from '@frontquake/core';
+import { expect, test, type PageExperiment, type PageRunResult } from '@frontquake/playwright';
 
 const everyLineOnce: Invariant = {
   name: 'everyLineOnce',
@@ -78,24 +78,24 @@ const overlapping = () => [
   { atMs: 200, node: 'b', op: 'write', args: 'from b' },
 ];
 
-test('a tab saves once, after its writer pauses', async ({ fds }) => {
+test('a tab saves once, after its writer pauses', async ({ frontquake }) => {
   const workload = () =>
     [0, 200, 400].map((atMs) => ({ atMs, node: 'a', op: 'write', args: `at ${atMs}` }));
-  const result = await fds.run(draft('whole', 1, { workload }));
+  const result = await frontquake.run(draft('whole', 1, { workload }));
   expect(result.verdict).toBe('passed');
   const sent = result.trace.events.filter(({ type }) => type === 'message.sent');
   expect(sent.map(({ atMs }) => atMs)).toEqual([700]);
 });
 
 test.describe('sending the whole draft', () => {
-  test('works as long as tabs write in turn', async ({ fds }) => {
-    const result = await fds.run(draft('whole', 1, { workload: inTurn }));
+  test('works as long as tabs write in turn', async ({ frontquake }) => {
+    const result = await frontquake.run(draft('whole', 1, { workload: inTurn }));
     expect(result.verdict).toBe('passed');
     expect(count(result, 'timer.fired')).toBe(2);
   });
 
-  test('loses a line written during a pause, without any fault', async ({ fds }) => {
-    const result = await fds.run(draft('whole', 1, { workload: overlapping }));
+  test('loses a line written during a pause, without any fault', async ({ frontquake }) => {
+    const result = await frontquake.run(draft('whole', 1, { workload: overlapping }));
     expect(result.verdict).toBe('failed');
     // The tabs agree with each other, so converged() alone would not notice.
     expect(result.violations.map(({ invariant }) => invariant)).toEqual(['everyLineOnce']);
@@ -104,30 +104,30 @@ test.describe('sending the whole draft', () => {
     );
   });
 
-  test('gives the same failure again from its seed', async ({ fds }) => {
+  test('gives the same failure again from its seed', async ({ frontquake }) => {
     const failing = draft('whole', 3, { faults: everyFault });
-    const recorded = await fds.run(failing);
+    const recorded = await frontquake.run(failing);
     expect(recorded.verdict).toBe('failed');
     for (let i = 0; i < 4; i++) {
-      const { comparison } = await fds.replay(failing, recorded.trace);
+      const { comparison } = await frontquake.replay(failing, recorded.trace);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
 });
 
 test.describe('merging lines', () => {
-  test('keeps a line written during a pause', async ({ fds }) => {
-    const result = await fds.run(draft('merged', 1, { workload: overlapping }));
+  test('keeps a line written during a pause', async ({ frontquake }) => {
+    const result = await frontquake.run(draft('merged', 1, { workload: overlapping }));
     expect(result.verdict).toBe('passed');
   });
 
   const [SEEDS, CHUNK] = [20, 5];
   for (let first = 0; first < SEEDS; first += CHUNK) {
     test(`survives every fault at once, seeds ${first} to ${first + CHUNK - 1}`, async ({
-      fds,
+      frontquake,
     }) => {
       for (let seed = first; seed < first + CHUNK; seed++) {
-        const result = await fds.run(draft('merged', seed, { faults: everyFault }));
+        const result = await frontquake.run(draft('merged', seed, { faults: everyFault }));
         expect(result.verdict, formatReport(result)).toBe('passed');
         for (const type of ['dropped', 'duplicated', 'received'] as const) {
           expect(count(result, `message.${type}`)).toBeGreaterThan(0);
@@ -136,23 +136,23 @@ test.describe('merging lines', () => {
     });
   }
 
-  test('recovers by sending again when every message was lost', async ({ fds }) => {
+  test('recovers by sending again when every message was lost', async ({ frontquake }) => {
     const allLost = draft('merged', 1, { faults: [{ policy: drop({ probability: 1 }) }] });
-    expect((await fds.run(allLost)).verdict).toBe('passed');
+    expect((await frontquake.run(allLost)).verdict).toBe('passed');
 
     // The faults stop when settling starts, so without time to settle nothing arrives.
-    const noTime = await fds.run({ ...allLost, timers: { settleForMs: 0 } });
+    const noTime = await frontquake.run({ ...allLost, timers: { settleForMs: 0 } });
     expect(noTime.verdict).toBe('failed');
     expect(count(noTime, 'message.received')).toBe(0);
   });
 });
 
-test('shrinks a failure of the whole draft to two overlapping lines', async ({ fds }) => {
+test('shrinks a failure of the whole draft to two overlapping lines', async ({ frontquake }) => {
   const experiment = draft('whole', 3, { faults: everyFault });
-  const { smallest, only } = await fds.shrink(experiment);
+  const { smallest, only } = await frontquake.shrink(experiment);
   expect(smallest.verdict).toBe('failed');
   expect(only.operations).toHaveLength(2);
   expect(only.faults).toEqual([]);
-  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  const { comparison } = await frontquake.replay(experiment, smallest.traceFile);
   expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
 });

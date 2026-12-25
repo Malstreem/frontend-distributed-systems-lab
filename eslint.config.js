@@ -59,19 +59,19 @@ export default tseslint.config(
   {
     files: ['packages/browser/src/**'],
     rules: allowImports(
-      '\\.|@fds/core/protocol$',
-      'The browser runtime only carries out commands. It may use @fds/core/protocol, nothing else.',
+      '\\.|@frontquake/core/protocol$',
+      'The browser runtime only carries out commands. It may use @frontquake/core/protocol, nothing else.',
     ),
   },
   {
     files: ['packages/playwright/src/**'],
     rules: allowImports(
-      '\\.|node:|@playwright/test$|@fds/core(/protocol)?$',
+      '\\.|node:|@playwright/test$|@frontquake/core(/protocol)?$',
       'The Playwright package may use core and Playwright. It loads the browser runtime as a script.',
     ),
   },
   {
     files: ['examples/**'],
-    rules: allowImports('(?!@fds)', 'Examples show that apps need not know the framework.'),
+    rules: allowImports('(?!@frontquake)', 'Examples show that apps need not know the framework.'),
   },
 );

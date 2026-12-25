@@ -1,4 +1,4 @@
-import { RUNTIME_GLOBAL, type NodeRuntime, type RuntimeConfig } from '@fds/core/protocol';
+import { RUNTIME_GLOBAL, type NodeRuntime, type RuntimeConfig } from '@frontquake/core/protocol';
 import { createChannelClass } from './channel.js';
 import { installClock } from './clock.js';
 import { installEvents } from './events.js';

@@ -1,5 +1,5 @@
 {
-  "name": "@fds-examples/shared-draft",
+  "name": "@frontquake-examples/shared-draft",
   "version": "0.0.0",
   "private": true,
   "description": "Draft that tabs write together, saved after a pause. Does not import the framework.",

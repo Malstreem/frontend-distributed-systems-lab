@@ -1,4 +1,4 @@
-import type { NodeAction, NodeId, TimerId } from '@fds/core/protocol';
+import type { NodeAction, NodeId, TimerId } from '@frontquake/core/protocol';
 import type { Apps } from './apps.js';
 import { replace } from './replace.js';
 

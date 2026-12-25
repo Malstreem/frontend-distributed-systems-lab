@@ -1,4 +1,4 @@
-# Frontend Distributed Systems Lab
+# Frontquake
 
 A testing framework for frontend apps that run in more than one place at once, such as several browser tabs that keep each other in sync. It lets a test decide when each message between tabs arrives, lose or delay some of them on purpose, check that the app still behaves, and replay any failure from a seed.
 
@@ -50,7 +50,7 @@ You need Node.js 22.18+ (or 24.11+ on the 24 line) and pnpm 12, which `npm insta
 
 ```sh
 pnpm install
-pnpm --filter @fds-tests/integration exec playwright install chromium
+pnpm --filter @frontquake-tests/integration exec playwright install chromium
 pnpm build
 ```
 
@@ -59,8 +59,8 @@ pnpm build
 Save this as `tests/integration/first.spec.ts`:
 
 ```ts
-import { assertPassed, converged, delay, drop, type Invariant } from '@fds/core';
-import { test } from '@fds/playwright';
+import { assertPassed, converged, delay, drop, type Invariant } from '@frontquake/core';
+import { test } from '@frontquake/playwright';
 
 // Your own rule: every click must be counted.
 const noLostClicks: Invariant = {
@@ -74,8 +74,8 @@ const noLostClicks: Invariant = {
   },
 };
 
-test('no click is lost', async ({ fds }) => {
-  const result = await fds.run({
+test('no click is lost', async ({ frontquake }) => {
+  const result = await frontquake.run({
     name: 'counter',
     seed: 42,
     url: (tab) => `/?variant=gcounter&tab=${tab}`,
@@ -101,7 +101,7 @@ test('no click is lost', async ({ fds }) => {
 ### 3. Run it
 
 ```sh
-pnpm --filter @fds-tests/integration exec playwright test first
+pnpm --filter @frontquake-tests/integration exec playwright test first
 ```
 
 It passes: this counter shares how often each tab was clicked, so tabs can always work out the right total.
@@ -131,7 +131,7 @@ FAILED  counter  seed=42
 
 Three tabs were clicked at about the same time. Each one counted to 1, told the others "the total is 1", and two clicks were lost. No message was dropped, and the tabs even agree with each other, so `converged()` alone would have passed. That is why the experiment also checks `noLostClicks`.
 
-The [integration suite](tests/integration/counter.spec.ts) has more examples. To use the counter by hand, run `pnpm --filter @fds-examples/multi-tab-counter dev` and open the address it prints in several tabs.
+The [integration suite](tests/integration/counter.spec.ts) has more examples. To use the counter by hand, run `pnpm --filter @frontquake-examples/multi-tab-counter dev` and open the address it prints in several tabs.
 
 ## Describing an experiment
 
@@ -320,19 +320,19 @@ A testing tool that passes by accident is worse than one that admits it does not
 Every run gets a fresh browser context and saves its trace under `test-results`. To repeat one:
 
 ```ts
-const { comparison } = await fds.replay(experiment, result.traceFile);
-console.log(formatComparison(comparison)); // from @fds/core
+const { comparison } = await frontquake.replay(experiment, result.traceFile);
+console.log(formatComparison(comparison)); // from @frontquake/core
 ```
 
 This prints `Replay is identical.`, or the first event that differs. Replay needs a repeatable app: random values that reach a message or the observed state, such as a tab id from `crypto.randomUUID()`, make it diverge.
 
 ### Shrinking a failure
 
-A failing run can contain dozens of operations and faults, and most of them have nothing to do with the bug. `fds.shrink` runs the experiment again and again with fewer of both, until nothing more can be left out:
+A failing run can contain dozens of operations and faults, and most of them have nothing to do with the bug. `frontquake.shrink` runs the experiment again and again with fewer of both, until nothing more can be left out:
 
 ```ts
-const { smallest, only } = await fds.shrink(experiment);
-console.log(formatReport(smallest)); // from @fds/core
+const { smallest, only } = await frontquake.shrink(experiment);
+console.log(formatReport(smallest)); // from @frontquake/core
 ```
 
 For the [order form](tests/integration/orders.spec.ts) that sends an order again after an error, this leaves two orders and one lost answer:
@@ -351,13 +351,13 @@ FAILED  resend orders  seed=1
 To keep the failure as a test, put `only` into the experiment, or copy its operations and faults from the report. Then nothing else happens in the run, and it no longer depends on a lucky seed:
 
 ```ts
-const result = await fds.run({ ...experiment, only });
+const result = await frontquake.run({ ...experiment, only });
 ```
 
-- **The experiment must fail**, otherwise `fds.shrink` throws.
+- **The experiment must fail**, otherwise `frontquake.shrink` throws.
 - **Every run must start fresh.** If the test has a mock server, reset it in `prepareContext`.
-- **It takes 10 to 20 runs** for the examples, so 5 to 10 seconds. That time does not count towards the timeout of the test. `fds.shrink(experiment, { maxRuns: 50 })` limits the runs, the default is 100.
-- **Only the smallest run is saved** as a trace, and `fds.replay` works with it.
+- **It takes 10 to 20 runs** for the examples, so 5 to 10 seconds. That time does not count towards the timeout of the test. `frontquake.shrink(experiment, { maxRuns: 50 })` limits the runs, the default is 100.
+- **Only the smallest run is saved** as a trace, and `frontquake.replay` works with it.
 - **Keep the seed and the fault rules** next to `only`, because they decide what each fault does. A fault is known by its position on a link, so a kept test can miss it after the app changes. The report then lists it as a fault that never happened.
 
 The result is small, but another combination could be smaller. [SHRINKING.md](docs/architecture/SHRINKING.md) explains the search and all limits.
@@ -367,8 +367,8 @@ The result is small, but another combination could be smaller. [SHRINKING.md](do
 After [installing and building](#1-install-and-build), save this as `packages/core/demo.mjs`:
 
 ```js
-import { compareTraces, converged, drop, runExperiment } from '@fds/core';
-import { createMemoryHost } from '@fds/core/testing';
+import { compareTraces, converged, drop, runExperiment } from '@frontquake/core';
+import { createMemoryHost } from '@frontquake/core/testing';
 
 // The app under test: every tab broadcasts "+1" and adds what it receives.
 const counter = ({ open }) => {
@@ -460,7 +460,7 @@ Run `pnpm build` first, then any of these:
 | Command | What it does |
 |---|---|
 | `pnpm test` | Runs every test suite |
-| `pnpm --filter @fds/core test` | Runs one suite. The others are `@fds/browser`, `@fds/playwright` and `@fds-tests/integration` |
+| `pnpm --filter @frontquake/core test` | Runs one suite. The others are `@frontquake/browser`, `@frontquake/playwright` and `@frontquake-tests/integration` |
 | `pnpm check:architecture` | Checks the boundaries between packages |
 | `pnpm typecheck`, `pnpm lint` | Check types and code style |
 | `pnpm format` | Formats the code |
