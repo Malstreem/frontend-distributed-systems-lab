@@ -1,5 +1,6 @@
-import { decide, DELIVER_NOW, type Decision } from './faults.js';
+import { decide, DELIVER_NOW, matchesLink } from './faults.js';
 import { snapshot, stableStringify } from './json.js';
+import { patternSource, withoutQuery } from './pattern.js';
 import {
   PROTOCOL_VERSION,
   type EndpointId,
@@ -10,6 +11,8 @@ import {
   type NodeAction,
   type NodeEffects,
   type NodeId,
+  type RequestId,
+  type RequestRecord,
   type SendRecord,
   type TimerId,
 } from './protocol.js';
@@ -20,9 +23,11 @@ import type {
   Experiment,
   History,
   Invariant,
+  NetworkRule,
   NodeHost,
   OpRecord,
   PlannedOp,
+  RequestLeg,
   RunResult,
   RunVerdict,
   TraceEventType,
@@ -35,6 +40,9 @@ const DEFAULT_MAX_STEPS = 10_000;
 const DEFAULT_TIMER_MS = 5_000;
 /** Loads the app of a node that shares its page. */
 const LOAD = 'load';
+/** What a request policy sees as the other end of the link. */
+const SERVER = 'server';
+const ONLY_ONCE = 'A request cannot be duplicated: browsers never send one twice';
 
 type Step =
   | { readonly type: 'op'; readonly op: PlannedOp }
@@ -45,11 +53,25 @@ type Step =
       /** `seq` of the `message.scheduled` event. */
       readonly scheduled: number;
     }
-  | { readonly type: 'timer'; readonly id: TimerId };
+  | { readonly type: 'timer'; readonly id: TimerId }
+  | {
+      readonly type: 'request';
+      readonly id: RequestId;
+      readonly leg: RequestLeg;
+      readonly lost: boolean;
+      /** `seq` of the `request.scheduled` or `request.dropped` event. */
+      readonly decided: number;
+    };
 
 interface Timer extends WaitingTimer {
   /** `seq` of the `timer.set` event. */
   readonly set: number;
+}
+
+/** A request the app is waiting for. */
+interface OpenRequest extends RequestRecord {
+  /** Undefined until the server has answered, null if there is no answer. */
+  status: number | null | undefined;
 }
 
 interface SentEvent {
@@ -85,6 +107,10 @@ class Run {
   readonly #copies = new Map<string, number>();
   /** Timers set but not yet fired or cleared. */
   readonly #timers = new Map<TimerId, Timer>();
+  readonly #requests = new Map<RequestId, OpenRequest>();
+  readonly #requestIds = new Set<RequestId>();
+  /** Legs decided so far, by node and leg. */
+  readonly #legs = new Map<string, number>();
   readonly #events = new Map<EventId, SentEvent>();
   readonly #listeners: { readonly name: string; readonly node: NodeId; readonly seq: number }[] =
     [];
@@ -196,7 +222,8 @@ class Run {
 
   /**
    * Runs steps until nothing is left but timers due after `untilMs`. With `deliverAll`, those
-   * fire too while messages are still under way. Returns false if the run must stop early.
+   * fire too while messages or requests are still under way. Returns false if the run must stop
+   * early.
    */
   async #drain(untilMs: number, { deliverAll = false } = {}): Promise<boolean> {
     for (;;) {
@@ -205,7 +232,7 @@ class Run {
         next === undefined ||
         (next.item.type === 'timer' &&
           next.dueMs > untilMs &&
-          !(deliverAll && this.#copies.size > 0));
+          !(deliverAll && this.#copies.size + this.#requests.size > 0));
       if (finished) {
         const active = await this.#checkQuiet();
         if (!this.#holds('always')) return false;
@@ -222,17 +249,21 @@ class Run {
       const step = next.item;
       if (step.type === 'op') await this.#invoke(step.op);
       else if (step.type === 'delivery') await this.#deliver(step);
-      else await this.#fire(this.#timers.get(step.id)!);
+      else if (step.type === 'timer') await this.#fire(this.#timers.get(step.id)!);
+      else await this.#transfer(this.#requests.get(step.id)!, step);
       await this.#flushDiscards();
       if (!this.#holds('always')) return false;
     }
   }
 
-  /** The next step. Skips cleared timers, which must not move the clock. */
+  /** The next step. Skips cleared timers and aborted requests, which must not move the clock. */
   #next(): ReturnType<EventQueue<Step>['peek']> {
     for (;;) {
       const next = this.#queue.peek();
-      if (next?.item.type !== 'timer' || this.#timers.has(next.item.id)) return next;
+      const isGone =
+        (next?.item.type === 'timer' && !this.#timers.has(next.item.id)) ||
+        (next?.item.type === 'request' && !this.#requests.has(next.item.id));
+      if (!isGone) return next;
       this.#queue.pop();
     }
   }
@@ -283,6 +314,34 @@ class Run {
     this.#apply(await this.#host.fire(timer, this.#nowMs), cause);
     // Only now, because the reply may report that a stray had already cleared it.
     this.#timers.delete(timer);
+    await this.#observePage(node, cause);
+  }
+
+  /** Lets one leg of a request arrive, or tells the app that it was lost. */
+  async #transfer(
+    request: OpenRequest,
+    { leg, lost, decided }: Extract<Step, { type: 'request' }>,
+  ): Promise<void> {
+    const { id, node, status } = request;
+    this.#steps++;
+    if (leg === 'request' && !lost) {
+      this.#apply(await this.#host.send(id, this.#nowMs), decided);
+      if (this.#requests.has(id) && request.status === undefined) {
+        throw new Error(`Host did not report what became of request ${id}`);
+      }
+      await this.#observePage(node, decided);
+      return;
+    }
+    const failed = lost || status === null;
+    const data = failed ? describeRequest(request) : { ...describeRequest(request), status };
+    const type = failed ? 'request.failed' : 'request.answered';
+    const cause = this.#record(type, data, { node, cause: decided });
+    const effects = await (failed
+      ? this.#host.fail(id, this.#nowMs)
+      : this.#host.answer(id, this.#nowMs));
+    this.#apply(effects, cause);
+    // Only now, because the reply may report that a stray had already aborted it.
+    this.#requests.delete(id);
     await this.#observePage(node, cause);
   }
 
@@ -360,6 +419,41 @@ class Run {
         this.#listeners.push({ name, node, seq });
         return node;
       }
+      case 'request': {
+        const request: OpenRequest = {
+          ...action.request,
+          url: withoutQuery(action.request.url),
+          status: undefined,
+        };
+        const { id, node } = request;
+        if (this.#requestIds.has(id)) throw new Error(`Request reused: ${id}`);
+        this.#requestIds.add(id);
+        this.#requests.set(id, request);
+        const data = { ...describeRequest(request), stray };
+        this.#schedule(request, 'request', this.#record('request.sent', data, origin(node)));
+        return node;
+      }
+      case 'request-handled': {
+        const request = this.#request(action.request);
+        if (request.status !== undefined) {
+          throw new Error(`Host reported request ${request.id} as handled twice`);
+        }
+        request.status = action.status;
+        const data = { ...describeRequest(request), status: action.status };
+        const handled = this.#record('request.handled', data, origin(request.node));
+        this.#schedule(request, 'response', handled);
+        return request.node;
+      }
+      case 'request-abort': {
+        const request = this.#request(action.request);
+        this.#requests.delete(request.id);
+        this.#record(
+          'request.aborted',
+          { ...describeRequest(request), stray },
+          origin(request.node),
+        );
+        return request.node;
+      }
       case 'error': {
         const { node, message } = action;
         this.#record('node.error', { error: message }, origin(node));
@@ -396,8 +490,10 @@ class Run {
       index: lane.sent++,
       nowMs: this.#nowMs,
     };
-    const { deliveries, mayOvertake, by }: Decision = this.#faultsActive
-      ? decide(this.#experiment.faults, this.#experiment.seed, laneId, context)
+    const { deliveries, mayOvertake, by } = this.#faultsActive
+      ? decide(this.#experiment.faults, this.#experiment.seed, laneId, context, (rule) =>
+          matchesLink(rule, context.link),
+        )
       : { ...DELIVER_NOW, by: [] };
 
     const { guarantees } = this.#host;
@@ -426,6 +522,33 @@ class Run {
       const scheduled = this.#record('message.scheduled', { ...data, exceedsTransport }, origin);
       this.#queue.push(dueMs, { type: 'delivery', msgId, to, scheduled });
     }
+  }
+
+  /** Decides when one leg of a request arrives, or that it is lost. */
+  #schedule(request: OpenRequest, leg: RequestLeg, cause: number): void {
+    const { id, node, method, url } = request;
+    const laneId = `${node}/${leg}`;
+    const index = this.#legs.get(laneId) ?? 0;
+    this.#legs.set(laneId, index + 1);
+    const [from, to] = leg === 'request' ? [node, SERVER] : [SERVER, node];
+    const context = {
+      link: { from, to, channel: `${method} ${url}` },
+      index,
+      nowMs: this.#nowMs,
+    };
+    const { faults = [] } = this.#experiment.network ?? {};
+    const { deliveries, by, lostAfterMs } = this.#faultsActive
+      ? decide(faults, this.#experiment.seed, laneId, context, (rule) =>
+          matchesRequest(rule, request, leg),
+        )
+      : { ...DELIVER_NOW, by: [], lostAfterMs: 0 };
+    if (deliveries.length > 1) throw new Error(ONLY_ONCE);
+    const lost = deliveries.length === 0;
+    const delayMs = deliveries[0]?.delayMs ?? lostAfterMs;
+    const data = { ...describeRequest(request), leg, delayMs, by };
+    const type = lost ? 'request.dropped' : 'request.scheduled';
+    const decided = this.#record(type, data, { node, cause });
+    this.#queue.push(this.#nowMs + delayMs, { type: 'request', id, leg, lost, decided });
   }
 
   /**
@@ -489,7 +612,7 @@ class Run {
 
   /** Validates the experiment and expands its workload. */
   #plan(): readonly PlannedOp[] {
-    const { seed, nodes, workload, faults, settle, timers } = this.#experiment;
+    const { seed, nodes, workload, faults, network, settle, timers } = this.#experiment;
     requireWhole('seed', seed, Number.MIN_SAFE_INTEGER);
     requireWhole('maxSteps', this.#maxSteps, 1);
     if (settle) requireWhole('settle.rounds', settle.rounds);
@@ -497,14 +620,20 @@ class Run {
     requireWhole('timers.settleForMs', timers?.settleForMs ?? 0);
     if (nodes.length === 0) throw new Error('An experiment needs at least one node');
     if (new Set(nodes).size !== nodes.length) throw new Error('Node ids must be unique');
-    for (const { window, match } of faults) {
+    const requestFaults = network?.faults ?? [];
+    for (const { window } of [...faults, ...requestFaults]) {
       if (window && !(window.fromMs < window.untilMs)) {
         throw new Error('A fault window must end after it starts');
       }
-      for (const node of [match?.from, match?.to]) {
-        if (node !== undefined) this.#requireNode(node, 'A fault rule');
-      }
     }
+    for (const { policy } of requestFaults) {
+      if (policy.kind === 'duplicate') throw new Error(ONLY_ONCE);
+    }
+    const named = [
+      ...faults.flatMap(({ match }) => [match?.from, match?.to]),
+      ...requestFaults.map(({ match }) => match?.node),
+    ];
+    for (const node of named) if (node !== undefined) this.#requireNode(node, 'A fault rule');
     const plan = workload(createRng(seed, 'workload'), nodes);
     for (const { node, op, atMs } of plan) {
       this.#requireNode(node, `Operation ${op}`);
@@ -521,7 +650,8 @@ class Run {
 
   /** Everything about the experiment that is data rather than code. */
   #describe(plan: readonly PlannedOp[]): Json {
-    const { name, seed, nodes, faults, settle, timers, invariants, allowStrays } = this.#experiment;
+    const { name, seed, nodes, faults, network, settle } = this.#experiment;
+    const { timers, invariants, allowStrays } = this.#experiment;
     return snapshot({
       name,
       seed,
@@ -533,6 +663,14 @@ class Run {
         match,
         window,
       })),
+      network: network && {
+        faults: network.faults.map(({ policy: { kind, params }, match, window }) => ({
+          kind,
+          params,
+          match: match && { ...match, url: match.url && patternSource(match.url) },
+          window,
+        })),
+      },
       settle,
       timers,
       invariants: invariants.map((invariant) => invariant.name),
@@ -561,6 +699,12 @@ class Run {
     return endpoint;
   }
 
+  #request(id: RequestId): OpenRequest {
+    const request = this.#requests.get(id);
+    if (!request) throw new Error(`Host reported an unknown request: ${id}`);
+    return request;
+  }
+
   #event(id: EventId): SentEvent {
     const event = this.#events.get(id);
     if (!event) throw new Error(`Host reported an unknown event: ${id}`);
@@ -586,6 +730,20 @@ class Run {
     this.#controlLost = true;
     if (!this.#problems.includes(problem)) this.#problems.push(problem);
   }
+}
+
+function describeRequest({ id, method, url }: RequestRecord) {
+  return { request: id, method, url };
+}
+
+function matchesRequest({ match = {} }: NetworkRule, request: RequestRecord, leg: RequestLeg) {
+  const { url } = match;
+  return (
+    (match.node ?? request.node) === request.node &&
+    (match.leg ?? leg) === leg &&
+    (match.method ?? request.method).toUpperCase() === request.method.toUpperCase() &&
+    (url === undefined || new RegExp(patternSource(url)).test(request.url))
+  );
 }
 
 function requireWhole(name: string, value: number, min = 0): void {

@@ -1,10 +1,7 @@
-import type { NodeId } from '@fds/core';
+import { patternSource, type NodeId, type UrlPattern } from '@fds/core';
 import { LOAD_PATH, LOADED_ALL, type AppConfig } from '@fds/core/protocol';
 import type { Page, Request, Route } from '@playwright/test';
 import { setTimeout as sleep } from 'node:timers/promises';
-
-/** `**` matches anything and `*` anything but a slash. A regular expression has no flags. */
-export type CodePattern = string | RegExp;
 
 export interface PageApp {
   /**
@@ -14,7 +11,7 @@ export interface PageApp {
    *
    * One app can go without: it owns all other code and comes with the page.
    */
-  readonly code?: CodePattern | readonly CodePattern[];
+  readonly code?: UrlPattern | readonly UrlPattern[];
   /**
    * Waits until the app can be used, once its code has arrived. Default: until the page is quiet.
    * Timers do not fire yet, so it must not wait for anything that needs one.
@@ -137,17 +134,9 @@ export class Loader {
 }
 
 function toSource(node: NodeId, code: NonNullable<PageApp['code']>): string {
-  const patterns = [code].flat() as readonly CodePattern[];
+  const patterns = [code].flat() as readonly UrlPattern[];
   if (patterns.length === 0) throw new Error(`The code of ${node} has no patterns`);
-  const sources = patterns.map((pattern) => {
-    if (typeof pattern === 'string') {
-      const parts = pattern.split('**').map((part) => part.split('*').map(escape).join('[^/]*'));
-      return `^${parts.join('.*')}$`;
-    }
-    if (pattern.flags !== '') throw new Error(`The code of ${node} cannot use flags: ${pattern}`);
-    return pattern.source;
-  });
-  return sources.map((source) => `(?:${source})`).join('|');
+  return patterns.map((pattern) => `(?:${patternSource(pattern)})`).join('|');
 }
 
 function escape(text: string): string {

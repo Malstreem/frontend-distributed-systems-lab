@@ -5,6 +5,15 @@ import type { RunResult, TraceEvent } from './types.js';
 
 const CONTEXT_EVENTS = 8;
 const UNHEARD_EVENTS = 3;
+/** Left out of the events that led up to a problem. */
+const ROUTINE: readonly TraceEvent['type'][] = [
+  'phase.entered',
+  'node.stopped',
+  'timer.set',
+  'timer.cleared',
+  'listener.added',
+  'request.scheduled',
+];
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
 export function formatReport(
@@ -16,11 +25,13 @@ export function formatReport(
   const nodes = (config as { nodes?: readonly string[] } | null)?.nodes ?? [];
   const nodeWidth = Math.max(4, ...nodes.map(({ length }) => length));
   const fired = count('timer.fired');
+  const [requests, lost] = [count('request.sent'), count('request.dropped')];
   const lines = [
     `${verdict.toUpperCase()}  ${experiment}  seed=${seed}`,
     `  ${nodes.length} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
       `${count('message.dropped')} drops, ${count('message.duplicated')} duplications` +
-      (fired > 0 ? `, ${fired} timers fired` : ''),
+      (fired > 0 ? `, ${fired} timers fired` : '') +
+      (requests > 0 ? `, ${requests} requests (${lost} lost)` : ''),
   ];
   for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
   if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
@@ -85,9 +96,7 @@ function isRoutine(event: TraceEvent): boolean {
   if (event.type === 'op.completed') {
     return (field(event, 'outcome') as { status: string }).status === 'ok';
   }
-  return ['phase.entered', 'node.stopped', 'timer.set', 'timer.cleared', 'listener.added'].includes(
-    event.type,
-  );
+  return ROUTINE.includes(event.type);
 }
 
 function formatEvent(event: TraceEvent, nodeWidth = 4): string {
@@ -119,6 +128,16 @@ function describe(event: TraceEvent): string {
     case 'message.received':
     case 'message.undeliverable':
       return `${field(event, 'msgId')}${because}`;
+    case 'request.sent':
+    case 'request.aborted':
+    case 'request.failed':
+      return describeRequest(event);
+    case 'request.scheduled':
+    case 'request.dropped':
+      return `${describeRequest(event)}, ${field(event, 'leg')} +${field(event, 'delayMs')}ms${because}`;
+    case 'request.handled':
+    case 'request.answered':
+      return `${describeRequest(event)} ${field(event, 'status') ?? 'unreachable'}`;
     case 'timer.set':
       return `${field(event, 'timer')} +${field(event, 'delayMs')}ms`;
     case 'timer.cleared':
@@ -134,6 +153,12 @@ function describe(event: TraceEvent): string {
     default:
       return stableStringify(event.data);
   }
+}
+
+/** Without the origin, which is nearly always the same. */
+function describeRequest(event: TraceEvent): string {
+  const path = String(field(event, 'url')).replace(/^\w+:\/\/[^/]*/, '');
+  return `${field(event, 'request')} ${field(event, 'method')} ${path || '/'}`;
 }
 
 function field({ data }: TraceEvent, name: string): Json | undefined {

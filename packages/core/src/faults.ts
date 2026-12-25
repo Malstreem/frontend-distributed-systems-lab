@@ -75,34 +75,41 @@ export function reorder(params: {
 export interface Decision extends Verdict {
   /** Rules that changed the outcome, as `<rule index>:<policy kind>`. */
   readonly by: readonly string[];
+  /** When a dropped message would have arrived, going by the rules before the drop. */
+  readonly lostAfterMs: number;
 }
 
 /**
  * Applies the rules in order. Each rule gets a stream of its own for each message, so adding
  * a rule, or drawing more in one, never changes what another rule decides.
  */
-export function decide(
-  rules: readonly FaultRule[],
+export function decide<Rule extends Pick<FaultRule, 'policy' | 'window'>>(
+  rules: readonly Rule[],
   seed: number,
   lane: string,
   context: FaultContext,
+  matches: (rule: Rule) => boolean,
 ): Decision {
   let verdict = DELIVER_NOW;
+  let lostAfterMs = 0;
   const by: string[] = [];
   rules.forEach((rule, i) => {
-    if (!applies(rule, context)) return;
+    if (!isOpen(rule.window, context.nowMs) || !matches(rule)) return;
     const rng = createRng(seed, `fault/${i}/${lane}/${context.index}`);
     const next = rule.policy.apply(verdict, context, rng);
     for (const { delayMs } of next.deliveries) requireDelay(`${rule.policy.kind} delay`, delayMs);
     if (stableStringify(next) !== stableStringify(verdict)) by.push(`${i}:${rule.policy.kind}`);
+    if (next.deliveries.length === 0) lostAfterMs = verdict.deliveries[0]?.delayMs ?? lostAfterMs;
     verdict = next;
   });
-  return { ...verdict, by };
+  return { ...verdict, by, lostAfterMs };
 }
 
-function applies(rule: FaultRule, { link, nowMs }: FaultContext): boolean {
-  const { match = {}, window } = rule;
-  if (window && (nowMs < window.fromMs || nowMs >= window.untilMs)) return false;
+function isOpen(window: FaultRule['window'], nowMs: number): boolean {
+  return !window || (nowMs >= window.fromMs && nowMs < window.untilMs);
+}
+
+export function matchesLink({ match = {} }: FaultRule, link: Link): boolean {
   return (['from', 'to', 'channel'] satisfies (keyof Link)[]).every(
     (field) => match[field] === undefined || match[field] === link[field],
   );

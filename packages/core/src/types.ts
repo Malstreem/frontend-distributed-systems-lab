@@ -5,8 +5,10 @@ import type {
   NodeEffects,
   NodeId,
   OpOutcome,
+  RequestId,
   TimerId,
 } from './protocol.js';
+import type { UrlPattern } from './pattern.js';
 
 /** Independent stream derived from the seed and a label. */
 export interface Rng {
@@ -54,6 +56,25 @@ export interface FaultRule {
   readonly window?: { readonly fromMs: number; readonly untilMs: number };
 }
 
+/** The way of a request to the server, or of its answer back to the app. */
+export type RequestLeg = 'request' | 'response';
+
+/**
+ * A policy sees `server` as the other end of the link, and the method and URL as its channel.
+ * Dropping either leg gives the app an error, at the time the leg would have arrived.
+ */
+export interface NetworkRule extends Omit<FaultRule, 'match'> {
+  /** Omitted fields match everything. */
+  readonly match?: {
+    readonly node?: NodeId;
+    /** Default: both. */
+    readonly leg?: RequestLeg;
+    readonly method?: string;
+    /** Compared with the whole URL, but without its query. */
+    readonly url?: UrlPattern;
+  };
+}
+
 // ---- Port implemented by each environment -----------------------------------
 
 export interface TransportGuarantees {
@@ -93,6 +114,15 @@ export interface NodeHost {
   ): Promise<NodeEffects>;
   /** Runs the callback of a waiting timer as a complete step. */
   fire(timer: TimerId, nowMs: number): Promise<NodeEffects>;
+  /**
+   * Sends a waiting request to the server and waits for the answer, without telling the app.
+   * The reply contains `request-handled`, unless a stray had aborted the request.
+   */
+  send(request: RequestId, nowMs: number): Promise<NodeEffects>;
+  /** Gives the app the answer that arrived, as a complete step. */
+  answer(request: RequestId, nowMs: number): Promise<NodeEffects>;
+  /** Gives the app a network error instead, as a complete step. */
+  fail(request: RequestId, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): Promise<void>;
   /** Null for a node whose app is not loaded yet. */
   observe(node: NodeId): Promise<Json>;
@@ -138,6 +168,13 @@ export interface Experiment {
   readonly workload: (rng: Rng, nodes: readonly NodeId[]) => readonly PlannedOp[];
   /** Applied in order, each transforming the previous rule's verdict. */
   readonly faults: readonly FaultRule[];
+  readonly network?: {
+    /**
+     * Like `faults`, but for HTTP requests. Requests may always overtake each other, and
+     * `duplicate` is not allowed, since browsers never send a request twice.
+     */
+    readonly faults: readonly NetworkRule[];
+  };
   readonly settle?: { readonly op: string; readonly rounds: number };
   /** How long timers keep firing, since an app that polls never finishes by itself. */
   readonly timers?: {
@@ -147,7 +184,7 @@ export interface Experiment {
     readonly settleForMs?: number;
   };
   readonly invariants: readonly Invariant[];
-  /** Operations, deliveries, timers and strays allowed before giving up. Default 10,000. */
+  /** Operations, deliveries, timers, requests, answers and strays allowed before giving up. Default 10,000. */
   readonly maxSteps?: number;
   /** Lets a run pass even though nodes acted outside controlled steps. Default false. */
   readonly allowStrays?: boolean;
@@ -217,6 +254,13 @@ export type TraceEventType =
   | 'event.sent'
   | 'event.received'
   | 'listener.added'
+  | 'request.sent'
+  | 'request.scheduled'
+  | 'request.dropped'
+  | 'request.handled'
+  | 'request.answered'
+  | 'request.failed'
+  | 'request.aborted'
   | 'state.changed'
   | 'invariant.violated';
 

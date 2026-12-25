@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { decide } from '../src/faults.js';
-import { delay, drop, duplicate, reorder, type FaultPolicy } from '../src/index.js';
+import { decide, matchesLink } from '../src/faults.js';
+import {
+  delay,
+  drop,
+  duplicate,
+  patternSource,
+  reorder,
+  type FaultPolicy,
+  type FaultRule,
+} from '../src/index.js';
 import { snapshot, stableStringify } from '../src/json.js';
 import { EventQueue } from '../src/queue.js';
 import { createRng } from '../src/rng.js';
@@ -64,16 +72,17 @@ describe('json', () => {
 });
 
 describe('faults', () => {
-  const run = (...policies: FaultPolicy[]) =>
-    decide(
-      policies.map((policy) => ({ policy })),
-      1,
-      'a>b',
-      context,
-    );
+  const decideAll = (rules: FaultRule[]) =>
+    decide(rules, 1, 'a>b', context, (rule) => matchesLink(rule, context.link));
+  const run = (...policies: FaultPolicy[]) => decideAll(policies.map((policy) => ({ policy })));
 
   it('delivers immediately without rules', () => {
-    expect(run()).toEqual({ deliveries: [{ delayMs: 0 }], mayOvertake: false, by: [] });
+    expect(run()).toEqual({
+      deliveries: [{ delayMs: 0 }],
+      mayOvertake: false,
+      by: [],
+      lostAfterMs: 0,
+    });
   });
 
   it('composes rules in order and names the ones that mattered', () => {
@@ -83,7 +92,7 @@ describe('faults', () => {
         drop({ probability: 0 }),
         duplicate({ ...always, gapMs: 7 }),
       ),
-    ).toEqual({
+    ).toMatchObject({
       deliveries: [{ delayMs: 5 }, { delayMs: 12 }],
       mayOvertake: false,
       by: ['0:delay', '2:duplicate'],
@@ -94,9 +103,16 @@ describe('faults', () => {
     expect(run(drop(always), duplicate(always)).deliveries).toEqual([]);
   });
 
+  it('remembers when a dropped message would have arrived', () => {
+    const slow = delay({ minMs: 5, maxMs: 5 });
+    expect(run(slow, drop(always)).lostAfterMs).toBe(5);
+    expect(run(slow, drop(always), slow, drop(always)).lostAfterMs).toBe(5);
+    expect(run(drop(always), slow).lostAfterMs).toBe(0);
+  });
+
   it('applies a rule only to matching links inside its window', () => {
-    const affected = (rule: object) =>
-      decide([{ policy: drop(always), ...rule }], 1, 'a>b', context).deliveries.length === 0;
+    const affected = (rule: Omit<FaultRule, 'policy'>) =>
+      decideAll([{ policy: drop(always), ...rule }]).deliveries.length === 0;
     expect(affected({ match: { from: 'a', to: 'b' } })).toBe(true);
     expect(affected({ match: { to: 'a' } })).toBe(false);
     expect(affected({ match: { channel: 'other' } })).toBe(false);
@@ -129,5 +145,22 @@ describe('faults', () => {
       apply: () => ({ deliveries: [{ delayMs: -1 }], mayOvertake: false }),
     };
     expect(() => run(broken)).toThrow(/broken delay/);
+  });
+});
+
+describe('URL patterns', () => {
+  const matches = (pattern: string | RegExp, url: string) =>
+    new RegExp(patternSource(pattern)).test(url);
+
+  it.each<[string | RegExp, string, boolean]>([
+    ['**/api/*', 'http://shop.test/api/orders', true],
+    ['**/api/*', 'http://shop.test/api/orders/7', false],
+    ['**/api/**', 'http://shop.test/api/orders/7', true],
+    ['**/a.js', 'http://shop.test/a.js', true],
+    ['**/a.js', 'http://shop.test/abjs', false],
+    ['**/a.js', 'http://shop.test/a.js.map', false],
+    [/orders$/, 'http://shop.test/orders', true],
+  ])('%s and %s: %s', (pattern, url, expected) => {
+    expect(matches(pattern, url)).toBe(expected);
   });
 });
