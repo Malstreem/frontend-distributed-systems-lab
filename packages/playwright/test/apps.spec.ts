@@ -5,10 +5,10 @@ import {
   type Json,
   type PlannedOp,
   type TraceEventType,
-} from '@fds/core';
+} from '@frontquake/core';
 import { expect, test as base, type PageExperiment, type PageRunResult } from '../src/index.js';
 
-const test = base.extend({ baseURL: 'http://fds.test' });
+const test = base.extend({ baseURL: 'http://frontquake.test' });
 
 const op = (atMs: number, node: string, name: string): PlannedOp => ({ atMs, node, op: name });
 
@@ -59,7 +59,7 @@ function shop(overrides: Partial<PageExperiment> = {}, files = SHOP): PageExperi
     faults: [],
     invariants: [],
     prepareContext: (context) =>
-      context.route('http://fds.test/**', (route) => {
+      context.route('http://frontquake.test/**', (route) => {
         const path = new URL(route.request().url()).pathname;
         const body = files[path];
         if (body === undefined) return route.fulfill({ status: 404 });
@@ -80,8 +80,8 @@ const outcomes = (result: PageRunResult) =>
   events(result, 'op.completed').map(({ data }) => (data as { outcome: Json }).outcome);
 
 test.describe('several apps on one page', () => {
-  test('hear each other, and each has a state of its own', async ({ fds }) => {
-    const result = await fds.run(shop());
+  test('hear each other, and each has a state of its own', async ({ frontquake }) => {
+    const result = await frontquake.run(shop());
     expect(result).toMatchObject({ verdict: 'passed', problems: [], unheardEvents: [] });
     expect(states(result, 'cart')).toEqual([
       [0, ''],
@@ -95,9 +95,9 @@ test.describe('several apps on one page', () => {
     expect(events(result, 'listener.added').map(({ node }) => node)).toEqual(['shell', 'cart']);
   });
 
-  test('load at the start in the order of nodes', async ({ fds }) => {
+  test('load at the start in the order of nodes', async ({ frontquake }) => {
     const nodes = ['cart', 'shell', 'catalogue'];
-    const result = await fds.run(shop({ nodes }));
+    const result = await frontquake.run(shop({ nodes }));
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     // Each is there before the next one is registered.
     const story = result.trace.events
@@ -108,11 +108,11 @@ test.describe('several apps on one page', () => {
     );
   });
 
-  test('load when the workload says so, and miss what came before', async ({ fds }) => {
+  test('load when the workload says so, and miss what came before', async ({ frontquake }) => {
     const late = shop({
       workload: () => [op(1000, 'catalogue', 'add'), op(1420, 'cart', 'load')],
     });
-    const result = await fds.run(late);
+    const result = await frontquake.run(late);
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart')).toEqual([
       [0, null],
@@ -127,7 +127,7 @@ test.describe('several apps on one page', () => {
     ]);
   });
 
-  test('give the same trace every time, for any load order', async ({ fds }) => {
+  test('give the same trace every time, for any load order', async ({ frontquake }) => {
     const random = shop({
       seed: 3,
       workload: (rng) => [
@@ -136,35 +136,35 @@ test.describe('several apps on one page', () => {
         ...[1, 2, 3].map(() => op(rng.int(0, 2000), 'catalogue', 'add')),
       ],
     });
-    const recorded = await fds.run(random);
+    const recorded = await frontquake.run(random);
     expect(recorded.verdict).toBe('passed');
     for (let i = 0; i < 4; i++) {
-      const { comparison } = await fds.replay(random, recorded.trace);
+      const { comparison } = await frontquake.replay(random, recorded.trace);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
 
-  test('need to load before they can do anything, and only once', async ({ fds }) => {
+  test('need to load before they can do anything, and only once', async ({ frontquake }) => {
     const workload = () => [op(1, 'catalogue', 'add'), op(2, 'catalogue', 'load')];
-    const early = await fds.run(shop({ workload }));
+    const early = await frontquake.run(shop({ workload }));
     expect(outcomes(early)).toEqual([
       { status: 'failed', reason: 'catalogue is not loaded' },
       { status: 'ok' },
     ]);
-    const twice = await fds.run(
+    const twice = await frontquake.run(
       shop({ workload: () => [op(1, 'cart', 'load'), op(2, 'cart', 'load')] }),
     );
     expect(twice).toMatchObject({ verdict: 'errored', problems: ['cart is already loaded'] });
   });
 
-  test('can come with the page, as scripts that would block it', async ({ fds }) => {
+  test('can come with the page, as scripts that would block it', async ({ frontquake }) => {
     const files = {
       '/': `<!doctype html><button id="add">Add</button><output id="cart"></output>
         <script src="/cart/app.js"></script><script src="/catalogue/app.js"></script>`,
       '/cart/app.js': `addEventListener('cart:item', () => { cart.textContent += 'x'; })`,
       '/catalogue/app.js': `add.onclick = () => dispatchEvent(new CustomEvent('cart:item'))`,
     };
-    const result = await fds.run(shop({ workload: () => [op(5, 'cart', 'load')] }, files));
+    const result = await frontquake.run(shop({ workload: () => [op(5, 'cart', 'load')] }, files));
     // The browser runs these in order, so the catalogue has to wait for the cart.
     expect(result.verdict).toBe('passed');
     expect(states(result, 'cart')).toEqual([
@@ -173,7 +173,7 @@ test.describe('several apps on one page', () => {
     ]);
   });
 
-  test('can load when an operation needs them', async ({ fds }) => {
+  test('can load when an operation needs them', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/shell.js': `
@@ -195,7 +195,7 @@ test.describe('several apps on one page', () => {
     async function ready() {
       calls.push('ready');
     }
-    const result = await fds.run(visiting);
+    const result = await frontquake.run(visiting);
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart')).toEqual([
       [0, null],
@@ -204,12 +204,12 @@ test.describe('several apps on one page', () => {
     expect(calls).toEqual(['ready']);
   });
 
-  test('can load because of a timer', async ({ fds }) => {
+  test('can load because of a timer', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/shell.js': `import('/catalogue/app.js'); setTimeout(() => import('/cart/app.js'), 70);`,
     };
-    const result = await fds.run(shop({}, files));
+    const result = await frontquake.run(shop({}, files));
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart')).toEqual([
       [0, null],
@@ -218,7 +218,7 @@ test.describe('several apps on one page', () => {
     ]);
   });
 
-  test('can load because of a message', async ({ fds }) => {
+  test('can load because of a message', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/shell.js': `
@@ -226,7 +226,7 @@ test.describe('several apps on one page', () => {
         new BroadcastChannel('c').onmessage = () => import('/cart/app.js');`,
       '/catalogue/part.js': `setTimeout(() => new BroadcastChannel('c').postMessage(''), 70);`,
     };
-    const result = await fds.run(shop({}, files));
+    const result = await frontquake.run(shop({}, files));
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart').slice(0, 2)).toEqual([
       [0, null],
@@ -234,14 +234,14 @@ test.describe('several apps on one page', () => {
     ]);
   });
 
-  test('are held back when the page preloads them', async ({ fds }) => {
+  test('are held back when the page preloads them', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/': `<!doctype html><main></main><link rel="modulepreload" href="/cart/app.js">
         <link rel="preload" as="script" href="/cart/part.js" crossorigin>
         <script type="module" src="/shell.js"></script>`,
     };
-    const result = await fds.run(shop({ workload: () => [op(40, 'cart', 'load')] }, files));
+    const result = await frontquake.run(shop({ workload: () => [op(40, 'cart', 'load')] }, files));
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart')).toEqual([
       [0, null],
@@ -249,7 +249,7 @@ test.describe('several apps on one page', () => {
     ]);
   });
 
-  test('do not depend on which file is faster', async ({ fds }) => {
+  test('do not depend on which file is faster', async ({ frontquake }) => {
     const names = ['a', 'b', 'c'];
     const files: Record<string, string> = {
       '/': '<!doctype html><script src="/shell.js"></script>',
@@ -262,7 +262,7 @@ test.describe('several apps on one page', () => {
     };
     for (const name of names) files[`/${name}.js`] = `document.title += '${name}';`;
     const slow = shop({ nodes: ['shell'], apps: { shell: {} }, workload: () => [] }, files);
-    const result = await fds.run({
+    const result = await frontquake.run({
       ...slow,
       observe: (page) => page.title(),
       prepareContext: async (context) => {
@@ -277,16 +277,16 @@ test.describe('several apps on one page', () => {
     expect(states(result, 'shell')).toEqual([[0, 'abc']]);
   });
 
-  test('need a page that may reach the coordinator', async ({ fds }) => {
+  test('need a page that may reach the coordinator', async ({ frontquake }) => {
     const files = {
       '/': `<!doctype html><meta http-equiv="content-security-policy" content="connect-src 'none'">`,
     };
-    const result = await fds.run(shop({}, files));
+    const result = await frontquake.run(shop({}, files));
     expect(result.verdict).toBe('errored');
     expect(result.problems[0]).toContain("policy allow connect-src 'self'?");
   });
 
-  test('are ready when they say so', async ({ fds }) => {
+  test('are ready when they say so', async ({ frontquake }) => {
     const slow = shop({
       apps: {
         ...shop().apps,
@@ -294,12 +294,12 @@ test.describe('several apps on one page', () => {
       },
       timeoutMs: 300,
     });
-    const result = await fds.run(slow);
+    const result = await frontquake.run(slow);
     expect(result.verdict).toBe('errored');
     expect(result.problems[0]).toContain('Timeout 300ms');
   });
 
-  test('can be the unknown owner of shared code', async ({ fds }) => {
+  test('can be the unknown owner of shared code', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/shell.js': `${SHOP['/shell.js']}
@@ -309,18 +309,18 @@ test.describe('several apps on one page', () => {
     };
     const apps = { ...shop().apps, shell: { code: '**/shell.js' } };
     const strict = shop({ apps, workload: () => [] }, files);
-    const result = await fds.run(strict);
+    const result = await frontquake.run(strict);
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(events(result, 'event.sent')).toMatchObject([{ atMs: 50, node: 'unknown' }]);
   });
 
-  test('can share the page with timers that nobody owns', async ({ fds }) => {
+  test('can share the page with timers that nobody owns', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/': `${SHOP['/']}<script>setTimeout(() => { document.title = 'late'; }, 30);</script>`,
     };
     const apps = { ...shop().apps, shell: { code: '**/shell.js' } };
-    const result = await fds.run(
+    const result = await frontquake.run(
       shop({ apps, workload: () => [], observe: (page) => page.title() }, files),
     );
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
@@ -328,7 +328,7 @@ test.describe('several apps on one page', () => {
     expect(states(result, 'cart').at(-1)).toEqual([30, 'late']);
   });
 
-  test('can own timers and exchange messages', async ({ fds }) => {
+  test('can own timers and exchange messages', async ({ frontquake }) => {
     const channel = (send: string) => `
       const channel = new BroadcastChannel('c');
       ${send}
@@ -339,7 +339,7 @@ test.describe('several apps on one page', () => {
       '/cart/part.js': channel(''),
     };
     const talking = shop({ workload: () => [], observe: (page) => page.title() }, files);
-    const result = await fds.run({ ...talking, invariants: [converged()] });
+    const result = await frontquake.run({ ...talking, invariants: [converged()] });
     expect(result, formatReport(result)).toMatchObject({ verdict: 'passed', problems: [] });
     expect(events(result, 'timer.fired')).toMatchObject([{ atMs: 300, node: 'catalogue' }]);
     expect(events(result, 'message.received')).toMatchObject([{ atMs: 300, node: 'cart' }]);
@@ -347,7 +347,7 @@ test.describe('several apps on one page', () => {
   });
 
   test('may be described by regular expressions, in production and development', async ({
-    fds,
+    frontquake,
   }) => {
     const files = {
       ...SHOP,
@@ -359,13 +359,13 @@ test.describe('several apps on one page', () => {
       ...shop().apps,
       cart: { code: [/\/cart\/app\.js$/, 'webpack://cart/./src/**'] },
     };
-    const result = await fds.run(shop({ apps, observe: async () => null }, files));
+    const result = await frontquake.run(shop({ apps, observe: async () => null }, files));
     expect(result.verdict).toBe('passed');
     expect(events(result, 'event.received').map(({ node }) => node)).toEqual(['cart']);
   });
   const load = () => [op(9, 'cart', 'load')];
 
-  test('own a file whatever its query, but not one in a deeper folder', async ({ fds }) => {
+  test('own a file whatever its query, but not one in a deeper folder', async ({ frontquake }) => {
     const files = {
       ...SHOP,
       '/shell.js': `import('/cart/app.js?v=1'); import('/cart/deep/app.js');`,
@@ -373,8 +373,10 @@ test.describe('several apps on one page', () => {
         Object.assign(document.createElement('output'), { id: 'cart' }));`,
       '/cart/deep/app.js': `dispatchEvent(new CustomEvent('cart:deep'));`,
     };
-    const apps = { shell: {}, cart: { code: 'http://fds.test/cart/*.js' } };
-    const result = await fds.run(shop({ nodes: ['shell', 'cart'], apps, workload: load }, files));
+    const apps = { shell: {}, cart: { code: 'http://frontquake.test/cart/*.js' } };
+    const result = await frontquake.run(
+      shop({ nodes: ['shell', 'cart'], apps, workload: load }, files),
+    );
     expect(result).toMatchObject({ verdict: 'passed', problems: [] });
     expect(states(result, 'cart')).toEqual([
       [0, null],
@@ -383,14 +385,14 @@ test.describe('several apps on one page', () => {
     expect(events(result, 'event.sent')).toMatchObject([{ atMs: 0, node: 'shell' }]);
   });
 
-  test('record only the events that were asked for', async ({ fds }) => {
+  test('record only the events that were asked for', async ({ frontquake }) => {
     const names = ['cart.add', 'cartXadd', 'my cart.add', 'cart.', 'other'];
     const files = {
       ...SHOP,
       '/shell.js': names.map((name) => `dispatchEvent(new CustomEvent('${name}'));`).join('\n'),
     };
     const only = shop({ nodes: ['shell'], apps: { shell: {} }, workload: () => [] }, files);
-    const result = await fds.run({ ...only, events: ['cart.*', 'oth'] });
+    const result = await frontquake.run({ ...only, events: ['cart.*', 'oth'] });
     expect(result.unheardEvents.map(({ name }) => name)).toEqual(['cart.add', 'cart.']);
   });
 });
@@ -403,7 +405,7 @@ test.describe('mistakes in the description of apps', () => {
     ],
     'a file that two apps claim': [
       { apps: { ...shop().apps, cart: { code: '**/app.js' } } },
-      /http:\/\/fds\.test\/catalogue\/app\.js matches the code of several apps: catalogue, cart/,
+      /http:\/\/frontquake\.test\/catalogue\/app\.js matches the code of several apps: catalogue, cart/,
     ],
     'a node without a description': [
       { nodes: ['shell', 'catalogue', 'cart', 'header'] },
@@ -419,8 +421,8 @@ test.describe('mistakes in the description of apps', () => {
     ],
   };
   for (const [name, [overrides, problem]] of Object.entries(cases)) {
-    test(`${name} makes the run errored`, async ({ fds }) => {
-      const result = await fds.run(shop(overrides));
+    test(`${name} makes the run errored`, async ({ frontquake }) => {
+      const result = await frontquake.run(shop(overrides));
       expect(result.verdict).toBe('errored');
       expect(result.problems.join('\n')).toMatch(problem);
     });
@@ -446,8 +448,8 @@ test.describe('mistakes in the description of apps', () => {
     ],
   };
   for (const [name, [overrides, problem]] of Object.entries(refused)) {
-    test(`${name} is refused`, async ({ fds }) => {
-      await expect(fds.run(shop(overrides))).rejects.toThrow(problem);
+    test(`${name} is refused`, async ({ frontquake }) => {
+      await expect(frontquake.run(shop(overrides))).rejects.toThrow(problem);
     });
   }
 });

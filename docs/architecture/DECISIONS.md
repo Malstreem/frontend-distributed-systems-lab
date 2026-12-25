@@ -78,7 +78,7 @@ The ones that are expensive to reverse are **D1, D2, D5 and D7**.
 
 ## D5. The run loop lives in core, behind `NodeHost`
 
-**Choice.** `core` runs experiments against a `NodeHost` interface. `@fds/playwright` implements it for pages, `@fds/core/testing` in memory. `@fds/browser` reaches Playwright as a prebuilt script.
+**Choice.** `core` runs experiments against a `NodeHost` interface. `@frontquake/playwright` implements it for pages, `@frontquake/core/testing` in memory. `@frontquake/browser` reaches Playwright as a prebuilt script.
 
 **Why.** If orchestration sat in the Playwright package, as proposed, the most important logic could only be tested through a browser, and a second driver would have to copy it.
 
@@ -90,11 +90,11 @@ The ones that are expensive to reverse are **D1, D2, D5 and D7**.
 
 ## D6. The protocol is a subpath of core
 
-**Choice.** Protocol types and the version constant live in `@fds/core/protocol`, not a fourth package.
+**Choice.** Protocol types and the version constant live in `@frontquake/core/protocol`, not a fourth package.
 
 **Why.** The brief asks for justification before adding a package, and there is none yet: both ends ship together. The subpath contains no engine code, so the injected script stays small.
 
-**Alternatives.** *A `@fds/protocol` package*: a cleaner boundary, but another thing to version and publish. *Duplicated types*: they drift.
+**Alternatives.** *A `@frontquake/protocol` package*: a cleaner boundary, but another thing to version and publish. *Duplicated types*: they drift.
 
 **Trade-offs accepted.** `browser` formally depends on `core`. A lint rule limits it to the subpath.
 

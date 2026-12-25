@@ -1,4 +1,4 @@
-import type { Json } from '@fds/core/protocol';
+import type { Json } from '@frontquake/core/protocol';
 
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 20;

@@ -66,9 +66,9 @@ A smaller run counts only if its verdict is `failed` and it breaks an invariant 
 ## 4. What a test looks like
 
 ```ts
-const result = await fds.run(experiment);
+const result = await frontquake.run(experiment);
 if (result.verdict === 'failed') {
-  const { smallest } = await fds.shrink(experiment);
+  const { smallest } = await frontquake.shrink(experiment);
   console.log(formatReport(smallest));
 }
 ```
@@ -86,10 +86,10 @@ FAILED  resend orders  seed=1
   oneOrderPerClick: ann ordered bread once, the server has 2
 ```
 
-`fds.shrink` also returns the small run as plain data. Put into the experiment, it becomes a regression test that no longer depends on luck:
+`frontquake.shrink` also returns the small run as plain data. Put into the experiment, it becomes a regression test that no longer depends on luck:
 
 ```ts
-await fds.run({
+await frontquake.run({
   ...experiment,
   only: {
     operations: [
@@ -106,7 +106,7 @@ await fds.run({
 - **A fault's name** gives the rule, the link, and the position on that link, counted from 0. Here, rule 1 dropped the second answer to `ann`.
 - **`maxRuns`** limits the work, 100 by default. The best result so far is returned, and the report says that the limit was reached. One more run confirms the result.
 - **Time spent shrinking does not count** towards the timeout of the Playwright test. Each run may take as long as the whole test, so a stuck one still ends it.
-- **Only the smallest run is saved** as a trace. `fds.replay` works with it, because the trace contains `only`.
+- **Only the smallest run is saved** as a trace. `frontquake.replay` works with it, because the trace contains `only`.
 
 ## 5. How it works
 
@@ -124,7 +124,7 @@ flowchart LR
 ```
 
 - **The search lives in `core`** as `shrinkExperiment(experiment, run)`. It only needs a function that runs an experiment, so it works in memory and on pages, and most of it can be tested without a browser.
-- **`@fds/playwright` adds `fds.shrink`**, which gives every attempt a fresh browser context, as `fds.run` does.
+- **`@frontquake/playwright` adds `frontquake.shrink`**, which gives every attempt a fresh browser context, as `frontquake.run` does.
 - **The browser package does not change**, and neither does the protocol.
 - **Attempts run one after another.** Tests may share state between runs, such as the mock server of the order form, so running them side by side would mix them up.
 
@@ -135,7 +135,7 @@ flowchart LR
 | `Experiment` | New optional `only: { operations, faults }` |
 | `RunResult` | New `faults`: the faults that happened, by name. New `shrunkFrom`: how large the run was before |
 | `core` | New `shrinkExperiment`. `formatReport` shows what was removed |
-| `Fds` | New `shrink(experiment, options?)` |
+| `Frontquake` | New `shrink(experiment, options?)` |
 | Trace | The faults in `only` become part of the recorded configuration, if set. The operations already are |
 
 Experiments without `only` must give exactly the same traces as before.
@@ -157,7 +157,7 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | S1. Core. **Done** | `only`, `faults` in the result, `shrinkExperiment` and the report, with in-memory nodes | For many seeds: the full list gives the original trace, every result fails, and no single item can be left out. Old experiments give the same traces |
-| S2. Playwright. **Done** | `fds.shrink`, replaying a small run, and the README | A failure of every broken example shrinks to at most two operations and one fault, and replays identically |
+| S2. Playwright. **Done** | `frontquake.shrink`, replaying a small run, and the README | A failure of every broken example shrinks to at most two operations and one fault, and replays identically |
 
 ## 8. Decisions made
 

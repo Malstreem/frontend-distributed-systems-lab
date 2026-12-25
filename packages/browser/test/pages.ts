@@ -1,9 +1,9 @@
 import { test as base, type BrowserContext, type Page } from '@playwright/test';
-import type { NodeEffects, NodeRuntime, RuntimeConfig } from '@fds/core/protocol';
+import type { NodeEffects, NodeRuntime, RuntimeConfig } from '@frontquake/core/protocol';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const ORIGIN = 'http://fds.test';
+export const ORIGIN = 'http://frontquake.test';
 export const START_DATE_MS = Date.UTC(2025, 0, 1);
 const script = readFileSync(
   fileURLToPath(new URL('../dist/inject.global.js', import.meta.url)),
@@ -49,7 +49,7 @@ export async function openNode(
     ...options,
   };
   await page.addInitScript({
-    content: `(() => { ${script}; __fdsRuntime.installInFrame(${JSON.stringify(config)}); })()`,
+    content: `(() => { ${script}; __frontquakeRuntime.installInFrame(${JSON.stringify(config)}); })()`,
   });
   await page.goto(url);
   const runtime = new Proxy({} as Runtime, {
@@ -59,7 +59,7 @@ export async function openNode(
         page.evaluate(
           ([name, values]) =>
             (globalThis as unknown as Record<string, Record<string, (...a: unknown[]) => unknown>>)[
-              '__fds'
+              '__frontquake'
             ]![name]!(...values),
           [command, args] as const,
         ),

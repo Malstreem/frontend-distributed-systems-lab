@@ -1,4 +1,4 @@
-import { OrderBook, type Order } from '@fds-examples/order-form/server';
+import { OrderBook, type Order } from '@frontquake-examples/order-form/server';
 import {
   delay,
   drop,
@@ -8,8 +8,8 @@ import {
   type NetworkRule,
   type PlannedOp,
   type TraceEventType,
-} from '@fds/core';
-import { expect, test, type PageExperiment, type PageRunResult } from '@fds/playwright';
+} from '@frontquake/core';
+import { expect, test, type PageExperiment, type PageRunResult } from '@frontquake/playwright';
 
 /** Both what the customer sees and what the server has in its book. */
 interface State {
@@ -112,17 +112,17 @@ const count = ({ trace }: PageRunResult, type: TraceEventType) =>
   trace.events.filter((event) => event.type === type).length;
 
 test.describe('sending an order again', () => {
-  test('works if nothing goes wrong, or only the request is lost', async ({ fds }) => {
-    const calm = await fds.run(orders('resend', 1, []));
+  test('works if nothing goes wrong, or only the request is lost', async ({ frontquake }) => {
+    const calm = await frontquake.run(orders('resend', 1, []));
     expect(calm.verdict, formatReport(calm)).toBe('passed');
-    const result = await fds.run(orders('resend', 1, lostRequest, { workload: oneClick }));
+    const result = await frontquake.run(orders('resend', 1, lostRequest, { workload: oneClick }));
     expect(result.verdict, formatReport(result)).toBe('passed');
     expect(count(result, 'request.sent')).toBe(2);
   });
 
   for (const [name, faults] of Object.entries({ lost: lostAnswer, late: lateAnswer })) {
-    test(`orders twice if the answer is ${name}`, async ({ fds }) => {
-      const result = await fds.run(orders('resend', 1, faults, { workload: oneClick }));
+    test(`orders twice if the answer is ${name}`, async ({ frontquake }) => {
+      const result = await frontquake.run(orders('resend', 1, faults, { workload: oneClick }));
       expect(result.verdict).toBe('failed');
       // The customer sees one order, so looking at the page alone would not notice.
       expect(formatReport(result)).toContain(
@@ -132,12 +132,12 @@ test.describe('sending an order again', () => {
     });
   }
 
-  test('gives the same failure again from its seed', async ({ fds }) => {
+  test('gives the same failure again from its seed', async ({ frontquake }) => {
     const failing = orders('resend', 1, everyFault);
-    const recorded = await fds.run(failing);
+    const recorded = await frontquake.run(failing);
     expect(recorded.verdict).toBe('failed');
     for (let i = 0; i < 4; i++) {
-      const { comparison } = await fds.replay(failing, recorded.trace);
+      const { comparison } = await frontquake.replay(failing, recorded.trace);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
@@ -149,8 +149,8 @@ test.describe('sending an order again with its key', () => {
     'answer is lost': lostAnswer,
     'answer is late': lateAnswer,
   })) {
-    test(`orders once if the ${name}`, async ({ fds }) => {
-      const result = await fds.run(orders('keyed', 1, faults, { workload: oneClick }));
+    test(`orders once if the ${name}`, async ({ frontquake }) => {
+      const result = await frontquake.run(orders('keyed', 1, faults, { workload: oneClick }));
       expect(result.verdict, formatReport(result)).toBe('passed');
       expect(count(result, 'request.sent')).toBe(2);
     });
@@ -159,11 +159,11 @@ test.describe('sending an order again with its key', () => {
   const [SEEDS, CHUNK] = [20, 5];
   for (let first = 0; first < SEEDS; first += CHUNK) {
     test(`survives every fault at once, seeds ${first} to ${first + CHUNK - 1}`, async ({
-      fds,
+      frontquake,
     }) => {
       let dropped = 0;
       for (let seed = first; seed < first + CHUNK; seed++) {
-        const result = await fds.run(orders('keyed', seed, everyFault));
+        const result = await frontquake.run(orders('keyed', seed, everyFault));
         expect(result.verdict, formatReport(result)).toBe('passed');
         dropped += count(result, 'request.dropped');
       }
@@ -203,8 +203,8 @@ test.describe('a tab that crashes before the answer comes', () => {
     ['remembered', 2],
     ['remembered-key', 1],
   ] as const) {
-    test(`${variant}: the server gets the order ${times} times`, async ({ fds }) => {
-      const result = await fds.run(orders(variant, 1, slowAnswer, { workload: oneCrash }));
+    test(`${variant}: the server gets the order ${times} times`, async ({ frontquake }) => {
+      const result = await frontquake.run(orders(variant, 1, slowAnswer, { workload: oneCrash }));
       expect(result.verdict, formatReport(result)).toBe(times === 1 ? 'passed' : 'failed');
       expect(count(result, 'request.sent')).toBe(2);
       if (times > 1) {
@@ -213,20 +213,22 @@ test.describe('a tab that crashes before the answer comes', () => {
     });
   }
 
-  test('before the request arrives: a form that forgets loses the order', async ({ fds }) => {
+  test('before the request arrives: a form that forgets loses the order', async ({
+    frontquake,
+  }) => {
     const slow: NetworkRule[] = [
       { policy: delay({ minMs: 500, maxMs: 500 }), match: { leg: 'request' }, window: during },
     ];
-    const forgotten = await fds.run(orders('keyed', 1, slow, { workload: oneCrash }));
+    const forgotten = await frontquake.run(orders('keyed', 1, slow, { workload: oneCrash }));
     expect(formatReport(forgotten)).toContain('ann ordered tea once, the server has 0');
     for (const variant of ['remembered', 'remembered-key'] as const) {
-      const result = await fds.run(orders(variant, 1, slow, { workload: oneCrash }));
+      const result = await frontquake.run(orders(variant, 1, slow, { workload: oneCrash }));
       expect(result.verdict, formatReport(result)).toBe('passed');
     }
   });
 
-  test('does not matter once the order is confirmed', async ({ fds }) => {
-    const result = await fds.run(orders('remembered', 1, [], { workload: oneCrash }));
+  test('does not matter once the order is confirmed', async ({ frontquake }) => {
+    const result = await frontquake.run(orders('remembered', 1, [], { workload: oneCrash }));
     expect(result.verdict, formatReport(result)).toBe('passed');
     expect(count(result, 'request.sent')).toBe(1);
   });
@@ -234,10 +236,10 @@ test.describe('a tab that crashes before the answer comes', () => {
   const [SEEDS, CHUNK] = [20, 5];
   for (let first = 0; first < SEEDS; first += CHUNK) {
     test(`remembering the key survives everything, seeds ${first} to ${first + CHUNK - 1}`, async ({
-      fds,
+      frontquake,
     }) => {
       for (let seed = first; seed < first + CHUNK; seed++) {
-        const result = await fds.run(
+        const result = await frontquake.run(
           orders('remembered-key', seed, everyFault, { workload: comingAndGoing }),
         );
         expect(result.verdict, formatReport(result)).toBe('passed');
@@ -246,26 +248,26 @@ test.describe('a tab that crashes before the answer comes', () => {
     });
   }
 
-  test('shrinks to the order, the tab going away and coming back', async ({ fds }) => {
+  test('shrinks to the order, the tab going away and coming back', async ({ frontquake }) => {
     const experiment = orders('remembered', 0, everyFault, { workload: comingAndGoing });
-    const { smallest, only } = await fds.shrink(experiment);
+    const { smallest, only } = await frontquake.shrink(experiment);
     expect(only.operations.map(({ op }) => op).join()).toMatch(
       /^order,(reload|(close|crash),open)$/,
     );
     expect(formatReport(smallest)).toContain('once, the server has 2');
     for (let i = 0; i < 4; i++) {
-      const { comparison } = await fds.replay(experiment, smallest.traceFile);
+      const { comparison } = await frontquake.replay(experiment, smallest.traceFile);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
 });
 
-test('shrinks a failure of the broken form to one lost answer', async ({ fds }) => {
+test('shrinks a failure of the broken form to one lost answer', async ({ frontquake }) => {
   const experiment = orders('resend', 1, everyFault);
-  const { smallest, only } = await fds.shrink(experiment);
+  const { smallest, only } = await frontquake.shrink(experiment);
   expect(smallest.verdict).toBe('failed');
   expect(only.operations.length).toBeLessThanOrEqual(2);
   expect(only.faults).toEqual([expect.stringMatching(/^network\/1:drop\/ann\/response\//)]);
-  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  const { comparison } = await frontquake.replay(experiment, smallest.traceFile);
   expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
 });

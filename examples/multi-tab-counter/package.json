@@ -1,5 +1,5 @@
 {
-  "name": "@fds-examples/multi-tab-counter",
+  "name": "@frontquake-examples/multi-tab-counter",
   "version": "0.0.0",
   "private": true,
   "description": "Counter app with absolute, delta and gcounter variants. Does not import the framework.",

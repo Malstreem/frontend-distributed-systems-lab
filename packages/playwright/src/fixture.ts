@@ -12,7 +12,7 @@ import {
   type Shrunk,
   type Trace,
   type TraceComparison,
-} from '@fds/core';
+} from '@frontquake/core';
 import { test as base, type BrowserContext } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createPageHost, type PageHostOptions } from './host.js';
@@ -29,7 +29,7 @@ export interface PageRunResult extends RunResult {
   readonly traceFile: string;
 }
 
-export interface Fds {
+export interface Frontquake {
   /** Runs an experiment in a browser context of its own and saves its trace. */
   run(experiment: PageExperiment): Promise<PageRunResult>;
   /**
@@ -52,9 +52,9 @@ export interface PageShrunk extends Shrunk {
   readonly smallest: PageRunResult;
 }
 
-/** Playwright's `test` with an `fds` fixture. */
-export const test = base.extend<{ fds: Fds }>({
-  fds: async ({ browser }, use, testInfo) => {
+/** Playwright's `test` with a `frontquake` fixture. */
+export const test = base.extend<{ frontquake: Frontquake }>({
+  frontquake: async ({ browser }, use, testInfo) => {
     let runs = 0;
 
     const execute = async (experiment: PageExperiment): Promise<RunResult> => {

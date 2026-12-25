@@ -1,7 +1,7 @@
 export { expect } from '@playwright/test';
 export {
   test,
-  type Fds,
+  type Frontquake,
   type PageExperiment,
   type PageRunResult,
   type PageShrunk,

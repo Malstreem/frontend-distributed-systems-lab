@@ -97,7 +97,7 @@ export type OpOutcome =
 // ---- Commands to a page -----------------------------------------------------------
 
 /** Name of the global through which the coordinator reaches the runtime in a page. */
-export const RUNTIME_GLOBAL = '__fds';
+export const RUNTIME_GLOBAL = '__frontquake';
 
 /** Id of the step that is open from the moment the runtime is installed. */
 export const BOOT_STEP = 0;
@@ -106,7 +106,7 @@ export const BOOT_STEP = 0;
  * Path a page requests when it is quiet, if the coordinator controls its scripts. The answer
  * comes once there is nothing more to load (`LOADED_ALL`), or after something was loaded.
  */
-export const LOAD_PATH = '/__fds/load';
+export const LOAD_PATH = '/__frontquake/load';
 export const LOADED_ALL = 204;
 
 export interface AppConfig {

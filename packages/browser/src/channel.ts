@@ -1,4 +1,4 @@
-import type { EndpointId, MessageId, NodeAction, NodeId } from '@fds/core/protocol';
+import type { EndpointId, MessageId, NodeAction, NodeId } from '@frontquake/core/protocol';
 import type { Apps } from './apps.js';
 import { preview } from './preview.js';
 
@@ -39,7 +39,7 @@ export class Endpoint {
   ) {
     this.connected = new Promise((resolve) => (this.#setConnected = resolve));
     // Envelopes use a name of their own, so code we do not control never sees one.
-    const wireName = `fds:${runId}:${name}`;
+    const wireName = `frontquake:${runId}:${name}`;
     this.#native = new Native(wireName);
     this.#native.onmessage = ({ data }: MessageEvent<Envelope>) => this.#receive(data);
     this.#foreign = new Native(name);

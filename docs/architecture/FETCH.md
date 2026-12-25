@@ -62,7 +62,7 @@ An app cannot tell the last two apart, and that is where the bugs are. Browsers 
 ## 4. What a test looks like
 
 ```ts
-const result = await fds.run({
+const result = await frontquake.run({
   name: 'orders',
   // ...
   network: {

@@ -1,9 +1,9 @@
-import type { AppConfig, EventId, NodeId } from '@fds/core/protocol';
+import type { AppConfig, EventId, NodeId } from '@frontquake/core/protocol';
 
 /** Owner of code that belongs to no app we know. */
 const UNKNOWN = 'unknown';
 /** Name of the function every listener runs in. Frames beyond it belong to the sender. */
-const BOUNDARY = '__fdsListener';
+const BOUNDARY = '__frontquakeListener';
 const MAX_FRAMES = 200;
 /** Scripts in a line of a call stack, without line and column. Code from `eval` has several. */
 const SCRIPT_URL = /[a-z][\w+.-]*:\/\/.+?(?=:\d+:\d+)/gi;

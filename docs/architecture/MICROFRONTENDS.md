@@ -66,7 +66,7 @@ If a project's event bus really is asynchronous, holding its events could be add
 ## 4. What a test looks like
 
 ```ts
-const result = await fds.run({
+const result = await frontquake.run({
   name: 'shop',
   seed: 1,
   url: '/',
@@ -106,7 +106,7 @@ The state of an app that has not loaded yet is `null`, so invariants must expect
 
 ## 5. How it works
 
-- **Loading.** The Playwright host holds every script request. Whenever the page is quiet, it asks the host for more (`/__fds/load`), and the host lets one script through: the first one requested whose app may load. A step ends when nothing is left to let through.
+- **Loading.** The Playwright host holds every script request. Whenever the page is quiet, it asks the host for more (`/__frontquake/load`), and the host lets one script through: the first one requested whose app may load. A step ends when nothing is left to let through.
 - **`load`** allows an app's own code from then on. The step ends once that code has run and `ready` has resolved. If the page asks for the app only later, for example when the user opens a view, the step that asks loads it.
 - **Steps belong to a page, actions to an app.** While a listener of the cart runs, the catalogue's step is still open. The trace says who did what. One step at a time still holds.
 - **Listeners** are wrapped to learn who added them and when they run. Adding, removing, `once`, `signal` and `capture` must behave as in the browser, which parity tests check, as they do for timers.

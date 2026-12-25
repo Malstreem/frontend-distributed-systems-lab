@@ -4,8 +4,8 @@ import {
   formatReport,
   type Invariant,
   type PlannedOp,
-} from '@fds/core';
-import { expect, test, type PageExperiment, type PageRunResult } from '@fds/playwright';
+} from '@frontquake/core';
+import { expect, test, type PageExperiment, type PageRunResult } from '@frontquake/playwright';
 
 /** An item counts once the catalogue was there to add it. */
 const everyItemInCart: Invariant = {
@@ -75,8 +75,8 @@ function addedTooEarly({ trace }: PageRunResult): boolean {
 }
 
 test.describe('announcing an item once', () => {
-  test('works if the cart loads first', async ({ fds }) => {
-    const result = await fds.run(shop('once', cartFirst));
+  test('works if the cart loads first', async ({ frontquake }) => {
+    const result = await frontquake.run(shop('once', cartFirst));
     assertPassed(result);
     const sent = result.trace.events.filter(({ type }) => type === 'event.sent');
     expect(sent).toMatchObject([
@@ -85,28 +85,28 @@ test.describe('announcing an item once', () => {
     ]);
   });
 
-  test('loses the item if the cart loads later', async ({ fds }) => {
-    const result = await fds.run(shop('once', cartLate));
+  test('loses the item if the cart loads later', async ({ frontquake }) => {
+    const result = await frontquake.run(shop('once', cartLate));
     expect(result.verdict).toBe('failed');
     const report = formatReport(result);
     expect(report).toContain('everyItemInCart: added [Tea], the cart shows []');
     expect(report).toMatch(/cart:add from catalogue at 1000ms, cart started to listen at 1420ms/);
   });
 
-  test('gives the same trace in 20 of 20 runs', async ({ fds }) => {
+  test('gives the same trace in 20 of 20 runs', async ({ frontquake }) => {
     const failing = shop('once', anyOrder, 1);
-    const recorded = await fds.run(failing);
+    const recorded = await frontquake.run(failing);
     expect(recorded.verdict).toBe('failed');
     for (let i = 1; i < 20; i++) {
-      const { comparison } = await fds.replay(failing, recorded.trace);
+      const { comparison } = await frontquake.replay(failing, recorded.trace);
       expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
     }
   });
 });
 
 test.describe('sending items again when the cart asks', () => {
-  test('keeps the item if the cart loads later', async ({ fds }) => {
-    const result = await fds.run(shop('resend', cartLate));
+  test('keeps the item if the cart loads later', async ({ frontquake }) => {
+    const result = await frontquake.run(shop('resend', cartLate));
     assertPassed(result);
     // The event was still lost, but the app made up for it.
     expect(result.unheardEvents).toMatchObject([{ name: 'cart:add', atMs: 1000 }]);
@@ -115,24 +115,26 @@ test.describe('sending items again when the cart asks', () => {
 
 const [SEEDS, CHUNK] = [20, 5];
 for (let first = 0; first < SEEDS; first += CHUNK) {
-  test(`only the load order decides, seeds ${first} to ${first + CHUNK - 1}`, async ({ fds }) => {
+  test(`only the load order decides, seeds ${first} to ${first + CHUNK - 1}`, async ({
+    frontquake,
+  }) => {
     const verdicts = new Set<string>();
     for (let seed = first; seed < first + CHUNK; seed++) {
-      const once = await fds.run(shop('once', anyOrder, seed));
+      const once = await frontquake.run(shop('once', anyOrder, seed));
       expect(once.verdict, formatReport(once)).toBe(addedTooEarly(once) ? 'failed' : 'passed');
       verdicts.add(once.verdict);
-      assertPassed(await fds.run(shop('resend', anyOrder, seed)));
+      assertPassed(await frontquake.run(shop('resend', anyOrder, seed)));
     }
     // Otherwise these seeds would prove nothing.
     expect([...verdicts].sort()).toEqual(['failed', 'passed']);
   });
 }
 
-test('shrinks a lost item to one click before the cart loads', async ({ fds }) => {
+test('shrinks a lost item to one click before the cart loads', async ({ frontquake }) => {
   const experiment = shop('once', anyOrder);
-  const { smallest, only } = await fds.shrink(experiment);
+  const { smallest, only } = await frontquake.shrink(experiment);
   expect(smallest.verdict).toBe('failed');
   expect(only.operations.map(({ op }) => op).sort()).toEqual(['add', 'load']);
-  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  const { comparison } = await frontquake.replay(experiment, smallest.traceFile);
   expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
 });

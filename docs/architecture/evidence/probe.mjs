@@ -45,7 +45,7 @@ function shim() {
       this.name = name;
       this.id = 'e' + n++;
       this.on = null;
-      this.n = new N('fds:' + name);
+      this.n = new N('frontquake:' + name);
       eps.set(this.id, this);
       this.n.onmessage = (e) => {
         const k = e.data.id + '>' + this.id;

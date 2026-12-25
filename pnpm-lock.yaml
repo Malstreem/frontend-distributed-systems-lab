@@ -261,7 +261,7 @@ importers:
 
   packages/browser:
     dependencies:
-      '@fds/core':
+      '@frontquake/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -288,10 +288,10 @@ importers:
 
   packages/playwright:
     dependencies:
-      '@fds/browser':
+      '@frontquake/browser':
         specifier: workspace:*
         version: link:../browser
-      '@fds/core':
+      '@frontquake/core':
         specifier: workspace:*
         version: link:../core
     devDependencies:
@@ -303,22 +303,22 @@ importers:
 
   tests/integration:
     devDependencies:
-      '@fds-examples/federated-shop':
+      '@frontquake-examples/federated-shop':
         specifier: workspace:*
         version: link:../../examples/federated-shop
-      '@fds-examples/multi-tab-counter':
+      '@frontquake-examples/multi-tab-counter':
         specifier: workspace:*
         version: link:../../examples/multi-tab-counter
-      '@fds-examples/order-form':
+      '@frontquake-examples/order-form':
         specifier: workspace:*
         version: link:../../examples/order-form
-      '@fds-examples/shared-draft':
+      '@frontquake-examples/shared-draft':
         specifier: workspace:*
         version: link:../../examples/shared-draft
-      '@fds/core':
+      '@frontquake/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@fds/playwright':
+      '@frontquake/playwright':
         specifier: workspace:*
         version: link:../../packages/playwright
       '@playwright/test':

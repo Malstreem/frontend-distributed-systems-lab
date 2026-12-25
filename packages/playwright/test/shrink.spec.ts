@@ -1,4 +1,4 @@
-import { delay, drop, type Invariant } from '@fds/core';
+import { delay, drop, type Invariant } from '@frontquake/core';
 import { readdir, readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test, type PageExperiment } from '../src/index.js';
@@ -41,8 +41,8 @@ const experiment = (overrides: Partial<PageExperiment> = {}): PageExperiment => 
   ...overrides,
 });
 
-test('shrinks a failure and saves only the smallest run', async ({ fds }, testInfo) => {
-  const { original, smallest, only } = await fds.shrink(experiment());
+test('shrinks a failure and saves only the smallest run', async ({ frontquake }, testInfo) => {
+  const { original, smallest, only } = await frontquake.shrink(experiment());
   expect(original.faults.length).toBeGreaterThan(3);
   expect(smallest).toMatchObject({ verdict: 'failed', shrunkFrom: { operations: 6 } });
   expect(only.operations).toHaveLength(1);
@@ -54,26 +54,28 @@ test('shrinks a failure and saves only the smallest run', async ({ fds }, testIn
   expect(await readFile(smallest.traceFile, 'utf8')).toContain('"only"');
 });
 
-test('replays a small run from its trace, and keeps it as a test', async ({ fds }) => {
-  const { smallest, only } = await fds.shrink(experiment());
+test('replays a small run from its trace, and keeps it as a test', async ({ frontquake }) => {
+  const { smallest, only } = await frontquake.shrink(experiment());
   for (const recorded of [smallest.traceFile, smallest.trace]) {
-    const { result, comparison } = await fds.replay(experiment(), recorded);
+    const { result, comparison } = await frontquake.replay(experiment(), recorded);
     expect(comparison).toEqual({ identical: true });
     expect(result.verdict).toBe('failed');
   }
-  const kept = await fds.run(experiment({ only }));
+  const kept = await frontquake.run(experiment({ only }));
   expect(kept.trace.hash).toBe(smallest.trace.hash);
 });
 
-test('replays a run whose configuration was broken', async ({ fds }) => {
+test('replays a run whose configuration was broken', async ({ frontquake }) => {
   const broken = experiment({ nodes: [] });
-  const { verdict, traceFile } = await fds.run(broken);
+  const { verdict, traceFile } = await frontquake.run(broken);
   expect(verdict).toBe('errored');
-  const { comparison } = await fds.replay(broken, traceFile);
+  const { comparison } = await frontquake.replay(broken, traceFile);
   expect(comparison).toEqual({ identical: true });
 });
 
-test('does not count the time towards the timeout of the test', async ({ fds }, testInfo) => {
+test('does not count the time towards the timeout of the test', async ({
+  frontquake,
+}, testInfo) => {
   const limits: number[] = [];
   const slow = experiment({
     prepareContext: async (context) => {
@@ -84,7 +86,7 @@ test('does not count the time towards the timeout of the test', async ({ fds }, 
   });
   testInfo.setTimeout(2500);
   const startedAt = Date.now();
-  await fds.shrink(slow);
+  await frontquake.shrink(slow);
   const tookMs = Date.now() - startedAt;
   expect(tookMs).toBeGreaterThan(2500);
   expect(testInfo.timeout).toBeGreaterThan(tookMs + 2000);
@@ -94,23 +96,27 @@ test('does not count the time towards the timeout of the test', async ({ fds }, 
   expect(Math.max(...limits)).toBeLessThan(tookMs + 3000);
 
   testInfo.setTimeout(0);
-  await fds.shrink(experiment(), { maxRuns: 1 });
+  await frontquake.shrink(experiment(), { maxRuns: 1 });
   expect(testInfo.timeout).toBe(0);
   testInfo.setTimeout(30_000);
 });
 
-test('passes maxRuns on, and restores the timeout after an error', async ({ fds }, testInfo) => {
-  const { smallest } = await fds.shrink(experiment(), { maxRuns: 2 });
+test('passes maxRuns on, and restores the timeout after an error', async ({
+  frontquake,
+}, testInfo) => {
+  const { smallest } = await frontquake.shrink(experiment(), { maxRuns: 2 });
   expect(smallest.shrunkFrom).toMatchObject({ runs: 3, stoppedEarly: true });
-  await expect(fds.shrink(experiment({ faults: [] }))).rejects.toThrow(/did not fail\.\nPASSED/);
+  await expect(frontquake.shrink(experiment({ faults: [] }))).rejects.toThrow(
+    /did not fail\.\nPASSED/,
+  );
   expect(testInfo.timeout).toBeGreaterThan(0);
 });
 
 test('mentions a fault in only that never happened, even if the run passed', async ({
-  fds,
+  frontquake,
 }, testInfo) => {
   const operations = [{ atMs: 0, node: 'b', op: 'add' }];
-  const run = (faults: string[]) => fds.run(experiment({ only: { operations, faults } }));
+  const run = (faults: string[]) => frontquake.run(experiment({ only: { operations, faults } }));
   expect((await run([])).verdict).toBe('passed');
   expect(testInfo.attachments).toHaveLength(0);
   expect((await run(['messages/1:drop/a>b/ep1/0'])).verdict).toBe('passed');
