@@ -6,11 +6,11 @@ import {
   type Experiment,
   type Invariant,
   type Json,
-  type NodeHost,
   type PlannedOp,
   type RunResult,
   type TraceEventType,
 } from '../src/index.js';
+import type { NodeHost } from '../src/host.js';
 import {
   createMemoryHost,
   type MemoryApp,
@@ -34,7 +34,7 @@ const run = (
   overrides: Partial<Experiment> = {},
   { sharedPage = true, change = () => {} }: { sharedPage?: boolean; change?: Change } = {},
 ) => {
-  const host = createMemoryHost((context) => apps[context.node]!(context), undefined, {
+  const host = createMemoryHost((context) => apps[context.node]!(context), {
     sharedPage,
   });
   change(host);
@@ -62,13 +62,13 @@ const states = ({ trace }: RunResult, node: string) =>
 
 /** Broken: an item added before the cart has loaded is lost. */
 const catalogue: CreateApp = ({ emit }) => ({
-  ops: { add: (item) => emit('cart:add', item) },
+  operations: { add: (item) => emit('cart:add', item) },
   observe: () => null,
 });
 const cart: CreateApp = ({ listen }) => {
   const items: Json[] = [];
   listen('cart:add', (item) => items.push(item));
-  return { ops: {}, observe: () => items };
+  return { operations: {}, observe: () => items };
 };
 
 /** Correct: the catalogue keeps items until a cart says that it is there. */
@@ -76,7 +76,7 @@ const patientCatalogue: CreateApp = ({ emit, listen }) => {
   const items: Json[] = [];
   listen('cart:ready', () => emit('cart:items', items));
   return {
-    ops: {
+    operations: {
       add(item) {
         items.push(item);
         emit('cart:items', items);
@@ -89,14 +89,14 @@ const askingCart: CreateApp = ({ emit, listen }) => {
   let items: Json = [];
   listen('cart:items', (all) => (items = [...(all as Json[])]));
   emit('cart:ready');
-  return { ops: {}, observe: () => items };
+  return { operations: {}, observe: () => items };
 };
 
 const cartHasEveryItem: Invariant = {
   name: 'cartHasEveryItem',
   when: 'final',
-  check({ states, ops }) {
-    const added = ops.filter((r) => r.op === 'add' && r.outcome.status === 'ok');
+  check({ states, operations }) {
+    const added = operations.filter((r) => r.op === 'add' && r.outcome.status === 'ok');
     const shown = states.get('cart') as Json[];
     return shown.length === added.length ? null : `added ${added.length}, shown ${shown.length}`;
   },
@@ -125,7 +125,7 @@ describe('events between apps on one page', () => {
       let count = 0;
       const mount = () => void listen('cart:add', () => count++);
       mount();
-      return { ops: { remount: mount }, observe: () => count };
+      return { operations: { remount: mount }, observe: () => count };
     };
     const result = await run({ catalogue, cart: leaking }, [
       op(0, 'cart', 'remount'),
@@ -144,7 +144,7 @@ describe('events between apps on one page', () => {
         stop();
       });
       stop = listen('cart:add', () => heard.push('second'));
-      return { ops: {}, observe: () => heard };
+      return { operations: {}, observe: () => heard };
     };
     const result = await run({ catalogue, cart: quitting }, [op(0, 'catalogue', 'add', 'tea')]);
     expect(states(result, 'cart').at(-1)).toEqual(['first']);
@@ -157,12 +157,12 @@ describe('events between apps on one page', () => {
         emit('cart:changed');
         setTimer(() => {}, 5);
       });
-      return { ops: {}, observe: () => null };
+      return { operations: {}, observe: () => null };
     };
     const chatty: CreateApp = (context) => {
       context.listen('cart:changed', () => {});
       return {
-        ops: {
+        operations: {
           add() {
             context.emit('cart:add');
             context.emit('done');
@@ -191,7 +191,7 @@ describe('events between apps on one page', () => {
       listen('cart:add', () => {
         throw new Error('full');
       });
-      return { ops: {}, observe: () => null };
+      return { operations: {}, observe: () => null };
     };
     const result = await run({ catalogue, bad: failing, cart }, [op(0, 'catalogue', 'add', 'x')]);
     expect(events(result, 'node.error')).toMatchObject([
@@ -210,7 +210,7 @@ describe('events between apps on one page', () => {
 
   it('are strays outside a step', async () => {
     const fetching: CreateApp = ({ defer, emit }) => ({
-      ops: { fetch: () => defer(() => emit('cart:add', 'late')) },
+      operations: { fetch: () => defer(() => emit('cart:add', 'late')) },
       observe: () => null,
     });
     const result = await run({ catalogue: fetching, cart }, [op(0, 'catalogue', 'fetch')]);
@@ -283,7 +283,7 @@ describe('loading an app as an operation', () => {
     const toggling: CreateApp = ({ listen }) => {
       let stop = listen('cart:add', () => {});
       return {
-        ops: {
+        operations: {
           stop: () => stop(),
           listen: (name) => void (stop = listen(String(name), () => {})),
         },
@@ -352,7 +352,7 @@ describe('loading an app as an operation', () => {
   it('leaves an operation called load alone when nodes have a page each', async () => {
     const own: CreateApp = () => {
       let loads = 0;
-      return { ops: { load: () => void loads++ }, observe: () => loads };
+      return { operations: { load: () => void loads++ }, observe: () => loads };
     };
     const result = await run({ a: own }, [op(0, 'a', 'load')], {}, { sharedPage: false });
     expect(states(result, 'a')).toEqual([0, 1]);
@@ -426,7 +426,7 @@ it('timers and channels work as usual on a shared page', async () => {
       timer?.clear();
       timer = setTimer(() => channel.post(`${node} saved`), 300);
     });
-    return { ops: {}, observe: () => heard };
+    return { operations: {}, observe: () => heard };
   };
   const result = await run({ catalogue, cart: saving, header: saving }, [
     op(0, 'catalogue', 'add', 'tea'),

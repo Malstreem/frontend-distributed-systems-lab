@@ -83,7 +83,7 @@ export async function shrink(experiment, run, strategy, accepts = 'any broken in
     result.violations.some(({ invariant }) => targets.includes(invariant));
   const whole = await attempt(plan);
   const before = {
-    ops: plan.length,
+    operations: plan.length,
     faults: whole.faults.length,
     events: first.trace.events.length,
   };
@@ -153,7 +153,7 @@ export async function shrink(experiment, run, strategy, accepts = 'any broken in
   const { result, faults: used } = await attempt(plan, faults);
   return {
     before,
-    after: { ops: plan.length, faults: used.length, events: result.trace.events.length },
+    after: { operations: plan.length, faults: used.length, events: result.trace.events.length },
     runs,
     sameTrace,
     plan,
@@ -182,7 +182,7 @@ const counter =
       (message) => (total = receive(total, message.by, message.total)),
     );
     return {
-      ops: { increment: () => channel.post({ by: 1, total: ++total }), sync: () => {} },
+      operations: { increment: () => channel.post({ by: 1, total: ++total }), sync: () => {} },
       observe: () => total,
     };
   };
@@ -191,7 +191,7 @@ const draft = ({ open, setTimer }) => {
   let timer;
   const channel = open('draft', (received) => (lines = received));
   return {
-    ops: {
+    operations: {
       write(text) {
         lines = [...lines, text];
         timer?.clear();
@@ -222,13 +222,16 @@ const orderForm =
         again();
       }, 1000);
     };
-    return { ops: { order: place }, observe: () => book.filter((o) => o.node === node).length };
+    return {
+      operations: { order: place },
+      observe: () => book.filter((o) => o.node === node).length,
+    };
   };
 const shop = ({ node, listen, emit }) => {
   const items = [];
   if (node === 'cart') listen('cart:add', (item) => items.push(item));
   return {
-    ops: { add: (item) => emit('cart:add', item) },
+    operations: { add: (item) => emit('cart:add', item) },
     observe: () => items.length,
   };
 };
@@ -243,10 +246,10 @@ const spread = (op, count, maxMs) => (rng, nodes) =>
 const expects = (name, check) => ({
   name,
   when: 'final',
-  check: ({ states, ops }) => (check(states, ops) ? null : 'does not hold'),
+  check: ({ states, operations }) => (check(states, operations) ? null : 'does not hold'),
 });
-const allCounted = expects('allCounted', (states, ops) => {
-  const clicks = ops.filter(({ op }) => op === 'increment').length;
+const allCounted = expects('allCounted', (states, operations) => {
+  const clicks = operations.filter(({ op }) => op === 'increment').length;
   return [...states.values()].every((total) => total === clicks);
 });
 const apps = {
@@ -284,8 +287,10 @@ const apps = {
       faults: everyMessageFault(400),
       invariants: [
         converged(),
-        expects('everyLine', (states, ops) =>
-          [...states.values()].every((lines) => ops.every(({ args }) => lines.includes(args))),
+        expects('everyLine', (states, operations) =>
+          [...states.values()].every((lines) =>
+            operations.every(({ args }) => lines.includes(args)),
+          ),
         ),
       ],
     },
@@ -308,8 +313,10 @@ const apps = {
           })),
         },
         invariants: [
-          expects('oneOrderPerClick', (states, ops) =>
-            [...states].every(([node, n]) => n === ops.filter((o) => o.node === node).length),
+          expects('oneOrderPerClick', (states, operations) =>
+            [...states].every(
+              ([node, n]) => n === operations.filter((o) => o.node === node).length,
+            ),
           ),
         ],
       },
@@ -331,9 +338,9 @@ const apps = {
       invariants: [
         expects(
           'everyItem',
-          (states, ops) =>
+          (states, operations) =>
             states.get('cart') ===
-            ops.filter((o) => o.op === 'add' && o.outcome.status === 'ok').length,
+            operations.filter((o) => o.op === 'add' && o.outcome.status === 'ok').length,
         ),
       ],
     },
@@ -358,7 +365,7 @@ async function main(seeds) {
         const { app, server, reset, sharedPage, experiment } = create(seed);
         const run = (e) => {
           reset?.();
-          return runExperiment(e, createMemoryHost(app, undefined, { server, sharedPage }));
+          return runExperiment(e, createMemoryHost(app, { server, sharedPage }));
         };
         const outcome = await shrink(experiment, run, strategy, accepts);
         if (outcome) done.push(outcome);
@@ -367,7 +374,7 @@ async function main(seeds) {
       const runs = done.map((d) => d.runs).sort((a, b) => a - b);
       console.log(
         `  ${(accepts ?? strategy).padEnd(20)} ${done.length} failures` +
-          `  ops ${mean((d) => d.before.ops)} > ${mean((d) => d.after.ops)}` +
+          `  operations ${mean((d) => d.before.operations)} > ${mean((d) => d.after.operations)}` +
           `  faults ${mean((d) => d.before.faults)} > ${mean((d) => d.after.faults)}` +
           `  events ${mean((d) => d.before.events)} > ${mean((d) => d.after.events)}` +
           `  runs ${runs[runs.length >> 1]}, at most ${runs.at(-1)}` +

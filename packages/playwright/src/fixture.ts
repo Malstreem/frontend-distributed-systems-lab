@@ -1,4 +1,5 @@
 import {
+  assertPassed,
   compareTraces,
   formatHtmlReport,
   formatReport,
@@ -33,7 +34,12 @@ export interface PageRunResult extends RunResult {
 }
 
 export interface Frontquake {
-  /** Runs an experiment in a browser context of its own and saves its trace. */
+  /** Runs an experiment and throws its report unless it passed. Use this in most tests. */
+  check(experiment: PageExperiment): Promise<PageRunResult>;
+  /**
+   * Runs an experiment in a browser context of its own and saves its trace. A run that does not
+   * pass does not throw, so look at the verdict of the result.
+   */
   run(experiment: PageExperiment): Promise<PageRunResult>;
   /**
    * Repeats a recorded run with its seed and checks that the same things happen. A run that was
@@ -108,6 +114,14 @@ export const test = base.extend<{ frontquake: Frontquake }>({
 
     await use({
       run,
+
+      async check(experiment) {
+        const result = await run(experiment);
+        const { traceFile } = result;
+        assertPassed(result, { traceFile });
+        return result;
+      },
+
       async replay(experiment, recorded) {
         const trace =
           typeof recorded === 'string' ? parseTrace(await readFile(recorded, 'utf8')) : recorded;

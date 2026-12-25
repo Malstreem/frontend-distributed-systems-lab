@@ -5,18 +5,14 @@ import {
   formatComparison,
   parseTrace,
   runExperiment,
-  type NodeHost,
+  type Invariant,
   type PlannedOp,
   type TraceEventType,
 } from '@frontquake/core';
+import type { NodeHost } from '@frontquake/core/host';
 import { readFile } from 'node:fs/promises';
-import {
-  createPageHost,
-  expect,
-  test as base,
-  type PageExperiment,
-  type PageRunResult,
-} from '../src/index.js';
+import { createPageHost } from '../src/host.js';
+import { expect, test as base, type PageExperiment, type PageRunResult } from '../src/index.js';
 
 const test = base.extend({ baseURL: 'http://frontquake.test' });
 
@@ -251,6 +247,16 @@ test('refuses an operation with the name of a built-in one', async ({ frontquake
   await expect(frontquake.run(experiment(app(''), { operations }))).rejects.toThrow(
     /open is built in/,
   );
+});
+
+test('check throws the report unless the run passed', async ({ frontquake }) => {
+  const passes = await frontquake.check(experiment(app('')));
+  expect(passes.verdict).toBe('passed');
+  const never: Invariant = { name: 'never', when: 'final', check: () => 'broken' };
+  const failing = experiment(app(''), { invariants: [never] });
+  await expect(frontquake.check(failing)).rejects.toThrow(/^FAILED [^]* never: broken[^]*\.jsonl$/);
+  // The report of a broken setup must reach the test as well.
+  await expect(frontquake.check(experiment(app('location.reload()')))).rejects.toThrow(/^ERRORED/);
 });
 
 for (const [how, onClick] of [

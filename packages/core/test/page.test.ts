@@ -24,7 +24,7 @@ const app = ({ open, request, emit, listen }: MemoryNodeContext): MemoryApp => {
   listen('hello', () => {});
   const post = { method: 'POST', url: 'http://shop.test/items' };
   return {
-    ops: {
+    operations: {
       say: (item) => channel.post(item),
       buy: () =>
         void request(
@@ -60,10 +60,7 @@ const page = async (
     },
     observeServer: () => orders,
   };
-  const result = await runExperiment(
-    experiment,
-    createMemoryHost(app, undefined, hasServer ? server : {}),
-  );
+  const result = await runExperiment(experiment, createMemoryHost(app, hasServer ? server : {}));
   const html = formatHtmlReport(result, { traceFile: 'out.jsonl' });
   const data = JSON.parse(/id="data">(.*?)<\/script>/s.exec(html)![1]!) as {
     rows: number[];

@@ -76,7 +76,7 @@ export interface MemoryNodeContext {
 }
 
 export interface MemoryApp {
-  readonly ops: Readonly<Record<string, (args: Json) => Json | void>>;
+  readonly operations: Readonly<Record<string, (args: Json) => Json | void>>;
   observe(): Json;
   /** Runs before the tab closes or reloads, but not if it crashes. Like `pagehide`. */
   leave?(): void;
@@ -117,8 +117,9 @@ const unhandled = (): void => {
  */
 export function createMemoryHost(
   createApp: (context: MemoryNodeContext) => MemoryApp,
-  guarantees: TransportGuarantees = { ordered: true, lossless: true, noDuplicates: true },
   options: {
+    /** What reports take as normal for messages. Default: what `BroadcastChannel` promises. */
+    readonly guarantees?: TransportGuarantees;
     /** All nodes are apps on one page: they hear each other's events and can `load` later. */
     readonly sharedPage?: boolean;
     /** Answers requests. Without it, the server cannot be reached. */
@@ -128,6 +129,7 @@ export function createMemoryHost(
   } = {},
 ): MemoryHost {
   const { sharedPage = false, server, observeServer } = options;
+  const { guarantees = { ordered: true, lossless: true, noDuplicates: true } } = options;
   const started = new Set<NodeId>();
   /** What precedes the number in the ids of a node's current life. */
   const lives = new Map<NodeId, string>();
@@ -281,7 +283,7 @@ export function createMemoryHost(
       defer: (work) => deferred.push({ node, work }),
     };
     const created = createApp(context);
-    requireNoTabOperations(Object.keys(created.ops));
+    requireNoTabOperations(Object.keys(created.operations));
     apps.set(node, created);
   };
 
@@ -348,7 +350,7 @@ export function createMemoryHost(
       } else if (sharedPage && !apps.has(node)) {
         return { outcome: { status: 'failed', reason: `${node} is not loaded` }, effects: [] };
       } else {
-        const found = app(node).ops[op];
+        const found = app(node).operations[op];
         if (!found) throw new Error(`Unknown operation: ${op}`);
         run = found;
       }

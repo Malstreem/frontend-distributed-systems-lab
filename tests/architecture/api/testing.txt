@@ -1,0 +1,55 @@
+export createMemoryHost: (createApp: (context: MemoryNodeContext) => MemoryApp, options?: { readonly guarantees?: TransportGuarantees; readonly sharedPage?: boolean; readonly server?: (request: MemoryRequest, nowMs: number) => MemoryAnswer; readonly observeServer?: () => Json; }) => MemoryHost;
+
+export interface MemoryAnswer {
+    readonly status: number;
+    readonly body?: Json;
+}
+
+export interface MemoryApp {
+    readonly operations: Readonly<Record<string, (args: Json) => Json | void>>;
+    observe(): Json;
+    leave?(): void;
+}
+
+export interface MemoryChannel {
+    post(message: Json): void;
+    close(): void;
+}
+
+export interface MemoryHost extends NodeHost {
+    readonly heldCount: number;
+}
+
+export interface MemoryNodeContext {
+    readonly node: NodeId;
+    readonly storage: MemoryStorage;
+    readonly session: MemoryStorage;
+    open(channel: string, onMessage: (message: Json) => void): MemoryChannel;
+    now(): number;
+    setTimer(work: () => void, delayMs: number): MemoryTimer;
+    emit(name: string, detail?: Json): void;
+    listen(name: string, listener: (detail: Json) => void): () => void;
+    request(request: MemoryRequest, onAnswer: (answer: MemoryAnswer) => void, onError?: () => void): MemoryPendingRequest;
+    defer(work: () => void): void;
+}
+
+export interface MemoryPendingRequest {
+    abort(): void;
+}
+
+export interface MemoryRequest {
+    readonly url: string;
+    readonly method?: string;
+    readonly body?: Json;
+    readonly keepalive?: boolean;
+}
+
+export interface MemoryStorage {
+    get(key: string): Json | undefined;
+    set(key: string, value: Json): void;
+    delete(key: string): void;
+}
+
+export interface MemoryTimer {
+    clear(): void;
+}

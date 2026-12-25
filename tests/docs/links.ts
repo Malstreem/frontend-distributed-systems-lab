@@ -20,16 +20,24 @@ export function anchorsIn(markdown: string): Set<string> {
   return anchors;
 }
 
-/** Links to files or headings that do not exist. Other websites are not visited. */
-export function brokenLinks(file: string): string[] {
+/**
+ * Links to files or headings that do not exist. Other websites are not visited. The packages'
+ * READMEs also appear on npm, so they link to `repository`, which stands for the folder `root`.
+ */
+export function brokenLinks(file: string, repository?: string, root = ''): string[] {
   const markdown = readFileSync(file, 'utf8')
     .replace(CODE, '')
     .replace(/`[^`\n]*`/g, '');
   const links = [...markdown.matchAll(/\]\(([^)\s]+)[^)]*\)/g)].map(([, link]) => link!);
   return links.filter((link) => {
-    if (/^\w+:/.test(link)) return false;
-    const [path, anchor] = link.split('#') as [string, string?];
-    const target = path ? join(dirname(file), decodeURI(path)) : file;
+    const isInside = repository !== undefined && link.startsWith(repository);
+    if (!isInside && /^\w+:/.test(link)) return false;
+    const from = isInside ? root : dirname(file);
+    const [path, anchor] = (isInside ? link.slice(repository.length) : link).split('#') as [
+      string,
+      string?,
+    ];
+    const target = path ? join(from, decodeURI(path)) : file;
     if (!existsSync(target)) return true;
     return anchor !== undefined && !anchorsIn(readFileSync(target, 'utf8')).has(anchor);
   });

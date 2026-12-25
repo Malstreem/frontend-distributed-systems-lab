@@ -2,7 +2,7 @@
 
 A testing framework for frontend apps that run in more than one place at once, such as several browser tabs that keep each other in sync. It lets a test decide when each message between tabs arrives, lose or delay some of them on purpose, check that the app still behaves, and replay any failure from a seed.
 
-> **Status: early development.** The first milestone is complete: experiments run on real Chromium tabs, driven by Playwright. Nothing is published to npm, and APIs will change.
+> **Status: before the first release.** Experiments run on real Chromium tabs, driven by Playwright. Nothing is published to npm yet. The API for version 0.1 is settled, and the [changelog](CHANGELOG.md) says what later versions may change.
 
 ## The problem
 
@@ -61,15 +61,14 @@ pnpm build
 Save this as `tests/integration/first.spec.ts`:
 
 ```ts
-import { assertPassed, converged, delay, drop, type Invariant } from '@frontquake/core';
-import { test } from '@frontquake/playwright';
+import { converged, delay, drop, test, type Invariant } from '@frontquake/playwright';
 
 // Your own rule: every click must be counted.
 const noLostClicks: Invariant = {
   name: 'noLostClicks',
   when: 'final',
-  check({ states, ops }) {
-    const clicks = ops.filter(({ op }) => op === 'increment').length;
+  check({ states, operations }) {
+    const clicks = operations.filter(({ op }) => op === 'increment').length;
     if ([...states.values()].every((total) => total === clicks)) return null;
     const totals = [...states].map(([tab, total]) => `${tab}=${total}`);
     return `${clicks} clicks, but the tabs show ${totals.join(' ')}`;
@@ -77,7 +76,7 @@ const noLostClicks: Invariant = {
 };
 
 test('no click is lost', async ({ frontquake }) => {
-  const result = await frontquake.run({
+  await frontquake.check({
     name: 'counter',
     seed: 42,
     url: (tab) => `/?variant=gcounter&tab=${tab}`,
@@ -96,7 +95,6 @@ test('no click is lost', async ({ frontquake }) => {
     settle: { op: 'sync', rounds: 1 },
     invariants: [converged(), noLostClicks],
   });
-  assertPassed(result);
 });
 ```
 
@@ -182,7 +180,7 @@ For other runs, `formatHtmlReport(result)` returns the page as text, and `result
 | `invariants` | Rules that must hold: `always` after every step, or `final` at the end |
 | `allowStrays` | Accept activity the framework could not control. Off by default |
 
-Less common options are documented in [types.ts](packages/core/src/types.ts) (`Experiment`) and [host.ts](packages/playwright/src/host.ts) (`PageHostOptions`).
+Only `name`, `seed`, `url`, `nodes`, `operations`, `observe`, `workload` and `invariants` are required. Less common options are documented in [types.ts](packages/core/src/types.ts) (`Experiment`) and [host.ts](packages/playwright/src/host.ts) (`PageHostOptions`).
 
 ### Apps with timers
 
@@ -323,7 +321,7 @@ workload: (rng) => {
 | `reload` | Yes | Kept | Kept |
 
 - **`open`** brings a closed tab back. If it is the first of these operations for a node, the tab starts closed and joins late.
-- **A closed tab is missing from `states`**, and operations on it fail without ending the run. In invariants, count only operations with `outcome.status === 'ok'`. Otherwise shrinking can leave you with a click in a closed tab instead of your bug.
+- **A closed tab is missing from `states`**, and operations on it fail without ending the run. In invariants, count only `operations` with `outcome.status === 'ok'`. Otherwise shrinking can leave you with a click in a closed tab instead of your bug.
 - **Closed tabs stay closed** at the end. If an invariant needs the tab, add an `open`.
 - **To cut a tab off** from the others without closing it, use `faults: [...isolate('ann', { fromMs: 1000, untilMs: 3000 })]`.
 - These operations do not work with `apps`.
@@ -361,7 +359,10 @@ The [experiments](tests/integration/orders.spec.ts) cover all four. [CRASHES.md]
 | `inconclusive` | The framework lost control or ran out of steps, so the result cannot be trusted |
 | `errored` | The test infrastructure broke. This says nothing about the app |
 
-A testing tool that passes by accident is worse than one that admits it does not know, so `inconclusive` is never reported as a pass. `assertPassed(result)` throws the report for anything but `passed`.
+A testing tool that passes by accident is worse than one that admits it does not know, so `inconclusive` is never reported as a pass.
+
+- **`frontquake.check(experiment)`** throws the report for anything but `passed`. Use it in most tests.
+- **`frontquake.run(experiment)`** does not throw, so the test passes unless you look at `result.verdict` yourself. Use it to try many seeds, or to expect a failure. `assertPassed(result)` throws like `check`.
 
 ### Replaying a run
 
@@ -369,7 +370,7 @@ Every run gets a fresh browser context and saves its trace under `test-results`.
 
 ```ts
 const { comparison } = await frontquake.replay(experiment, result.traceFile);
-console.log(formatComparison(comparison)); // from @frontquake/core
+console.log(formatComparison(comparison));
 ```
 
 This prints `Replay is identical.`, or the first event that differs. Replay needs a repeatable app: random values that reach a message or the observed state, such as a tab id from `crypto.randomUUID()`, make it diverge.
@@ -380,7 +381,7 @@ A failing run can contain dozens of operations and faults, and most of them have
 
 ```ts
 const { smallest, only } = await frontquake.shrink(experiment);
-console.log(formatReport(smallest)); // from @frontquake/core
+console.log(formatReport(smallest));
 ```
 
 For the [order form](tests/integration/orders.spec.ts) that sends an order again after an error, this leaves two orders and one lost answer:
@@ -399,7 +400,7 @@ FAILED  resend orders  seed=1
 To keep the failure as a test, put `only` into the experiment, or copy its operations and faults from the report. Then nothing else happens in the run, and it no longer depends on a lucky seed:
 
 ```ts
-const result = await frontquake.run({ ...experiment, only });
+await frontquake.check({ ...experiment, only });
 ```
 
 - **The experiment must fail**, otherwise `frontquake.shrink` throws.
@@ -412,62 +413,9 @@ The result is small, but another combination could be smaller. [SHRINKING.md](do
 
 ## Try it without a browser
 
-After [installing and building](#1-install-and-build), save this as `packages/core/demo.mjs`:
+The engine also runs with nodes in memory, which is fast enough for thousands of seeds. The [README of `@frontquake/core`](packages/core/README.md) has a complete example. After [installing and building](#1-install-and-build), you can save it as `packages/core/demo.mjs` and run it with `node packages/core/demo.mjs`.
 
-```js
-import { compareTraces, converged, drop, runExperiment } from '@frontquake/core';
-import { createMemoryHost } from '@frontquake/core/testing';
-
-// The app under test: every tab broadcasts "+1" and adds what it receives.
-const counter = ({ open }) => {
-  let total = 0;
-  const channel = open('counter', (amount) => {
-    total += amount;
-  });
-  return {
-    ops: {
-      increment() {
-        total++;
-        channel.post(1);
-      },
-    },
-    observe: () => total,
-  };
-};
-
-const experiment = {
-  name: 'delta-counter',
-  seed: 42,
-  nodes: ['a', 'b', 'c'],
-  workload: (rng, nodes) =>
-    nodes.map((node) => ({ atMs: rng.int(0, 20), node, op: 'increment' })),
-  faults: [{ policy: drop({ probability: 0.2 }) }],
-  invariants: [converged()],
-};
-
-const first = await runExperiment(experiment, createMemoryHost(counter));
-console.log(first.verdict, first.violations);
-
-const replay = await runExperiment(experiment, createMemoryHost(counter));
-console.log(compareTraces(first.trace, replay.trace));
-```
-
-Run it with `node packages/core/demo.mjs`:
-
-```text
-failed [
-  {
-    invariant: 'converged',
-    message: 'nodes disagree: a=3 b=2 c=3',
-    seq: 42
-  }
-]
-{ identical: true }
-```
-
-Tab `b` never received one of the increments, and this app has no way to recover. The second run reproduces the failure exactly. Not every seed fails: with seed 2 no message is lost, and the run passes.
-
-A counter that shares per-tab counts and resynchronises survives this. The [MVP document](docs/architecture/MVP.md#2-the-counter-app) compares three designs under each fault.
+The [MVP document](docs/architecture/MVP.md#2-the-counter-app) compares three designs of the counter under each fault.
 
 ## Limits to know about
 
@@ -498,7 +446,7 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 | `examples/order-form` | Order form that tries again without an answer, even after a crash, in four versions, one of them correct in every case |
 | `examples/federated-shop` | Shop made of three apps on one page, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
-| `tests/architecture` | Guards for the boundaries between packages |
+| `tests/architecture` | Guards for the boundaries between packages and for the public API |
 | `tests/docs` | Check that links between the documents work |
 | `tests/install` | Installs the packages in an empty folder and follows this README there |
 | `docs/architecture/evidence` | Throwaway scripts behind the measurements in the docs |
@@ -511,7 +459,7 @@ Run `pnpm build` first, then any of these:
 |---|---|
 | `pnpm test` | Runs every test suite |
 | `pnpm --filter @frontquake/core test` | Runs one suite. The others are `@frontquake/browser`, `@frontquake/playwright` and `@frontquake-tests/integration` |
-| `pnpm check:architecture` | Checks the boundaries between packages |
+| `pnpm check:architecture` | Checks the boundaries between packages, and that the public API is [what was agreed](docs/architecture/DECISIONS.md#d13-what-the-api-promises) |
 | `pnpm check:docs` | Checks the links between the documents |
 | `pnpm check:install` | Checks that the packages work for a new user. Needs the internet, so `pnpm test` leaves it out |
 | `pnpm typecheck`, `pnpm lint` | Check types and code style |
@@ -527,6 +475,7 @@ To rerun the evidence scripts: `variants.mjs` needs only Node.js. `shrinking.mjs
 
 ## Further reading
 
+- [Changelog](CHANGELOG.md): what changed, and what later versions may change
 - [Architecture](docs/architecture/ARCHITECTURE.md): how it works, contracts, open questions
 - [Decisions](docs/architecture/DECISIONS.md): choices, alternatives and trade-offs
 - [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled

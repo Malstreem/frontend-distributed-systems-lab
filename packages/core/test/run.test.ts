@@ -8,11 +8,12 @@ import {
   reorder,
   runExperiment,
   type Experiment,
-  type NodeHost,
+  type FaultPolicy,
   type PlannedOp,
   type RunResult,
   type TraceEventType,
 } from '../src/index.js';
+import type { NodeHost } from '../src/host.js';
 import { createMemoryHost, type MemoryApp, type MemoryNodeContext } from '../src/testing.js';
 import { counterExperiment, counters } from './counters.js';
 
@@ -21,7 +22,7 @@ function inbox({ open }: MemoryNodeContext): MemoryApp {
   const received: unknown[] = [];
   const channel = open('c', (message) => received.push(message));
   return {
-    ops: { send: (args) => channel.post(args) },
+    operations: { send: (args) => channel.post(args) },
     observe: () => received as string[],
   };
 }
@@ -33,12 +34,12 @@ const send = (atMs: number, args: string, node = 'a'): PlannedOp => ({
   args,
 });
 
-function experiment(ops: PlannedOp[], overrides: Partial<Experiment> = {}): Experiment {
+function experiment(operations: PlannedOp[], overrides: Partial<Experiment> = {}): Experiment {
   return {
     name: 'test',
     seed: 1,
     nodes: ['a', 'b'],
-    workload: () => ops,
+    workload: () => operations,
     faults: [],
     invariants: [],
     ...overrides,
@@ -72,7 +73,7 @@ describe('delivery', () => {
     const host = createMemoryHost((context) => ({
       ...inbox(context),
       ...(context.node === 'b' && {
-        ops: { listen: () => void context.open('c', () => {}) },
+        operations: { listen: () => void context.open('c', () => {}) },
       }),
     }));
     const plan = [send(0, 'x'), { atMs: 1, node: 'b', op: 'listen' }];
@@ -86,7 +87,7 @@ describe('delivery', () => {
     const host = createMemoryHost((context) => {
       const channel = context.open('c', () => {});
       return {
-        ops: { send: (args) => channel.post(args), leave: () => channel.close() },
+        operations: { send: (args) => channel.post(args), leave: () => channel.close() },
         observe: () => null,
       };
     });
@@ -103,7 +104,7 @@ describe('delivery', () => {
       const received: string[] = [];
       const channel = context.open('c', (message) => received.push(message as string));
       channel.post(`hello from ${context.node}`);
-      return { ops: {}, observe: () => received };
+      return { operations: {}, observe: () => received };
     });
     const result = await runExperiment(experiment([]), host);
     expect(lastState(result, 'a')).toEqual({ state: ['hello from b'] });
@@ -111,12 +112,24 @@ describe('delivery', () => {
     expect(lastState(result, 'b')).toEqual({ state: [] });
   });
 
+  it('needs no list of faults', async () => {
+    const plan = [send(0, 'x')];
+    const base = { name: 'test', seed: 1, nodes: ['a', 'b'], workload: () => plan };
+    const without = { ...base, invariants: [] };
+    const [one, two] = [without, experiment(plan, { faults: [] })].map((e) =>
+      runExperiment({ ...e, network: {} }, createMemoryHost(inbox)),
+    );
+    expect((await one)!.verdict).toBe('passed');
+    expect((await one)!.trace.header.config).toEqual((await two)!.trace.header.config);
+    expect((await one)!.trace.header.config).toMatchObject({ faults: [], network: { faults: [] } });
+  });
+
   it('keeps link order under delay, and lets reorder break it', async () => {
-    const ops = Array.from({ length: 20 }, (_, i) => send(i, String(i)));
-    const sent = ops.map(({ args }) => args);
-    const received = async (policy: Experiment['faults'][number]['policy']) => {
+    const operations = Array.from({ length: 20 }, (_, i) => send(i, String(i)));
+    const sent = operations.map(({ args }) => args);
+    const received = async (policy: FaultPolicy) => {
       const result = await runExperiment(
-        experiment(ops, { faults: [{ policy }] }),
+        experiment(operations, { faults: [{ policy }] }),
         createMemoryHost(inbox),
       );
       return (lastState(result, 'b') as { state: string[] }).state;
@@ -208,7 +221,7 @@ describe('lifecycle and verdicts', () => {
       const received: unknown[] = [];
       const channel = context.open('c', (message) => received.push(message));
       return {
-        ops: { send: (args) => context.defer(() => channel.post(args)) },
+        operations: { send: (args) => context.defer(() => channel.post(args)) },
         observe: () => received as string[],
       };
     };
@@ -236,7 +249,7 @@ describe('lifecycle and verdicts', () => {
   it('notices state that changes without any message', async () => {
     const debounced = ({ defer }: MemoryNodeContext): MemoryApp => {
       let value = 0;
-      return { ops: { set: () => defer(() => void (value = 1)) }, observe: () => value };
+      return { operations: { set: () => defer(() => void (value = 1)) }, observe: () => value };
     };
     const result = await runExperiment(
       experiment([{ atMs: 0, node: 'a', op: 'set' }], {
@@ -267,7 +280,7 @@ describe('lifecycle and verdicts', () => {
   it('stops a message storm at the step budget', async () => {
     const echo = ({ open }: MemoryNodeContext): MemoryApp => {
       const channel = open('c', (message) => channel.post(message));
-      return { ops: { send: (args) => channel.post(args) }, observe: () => null };
+      return { operations: { send: (args) => channel.post(args) }, observe: () => null };
     };
     const result = await runExperiment(
       experiment([send(0, 'x')], { maxSteps: 50 }),
@@ -283,7 +296,7 @@ describe('lifecycle and verdicts', () => {
         channel.post(null);
         defer(tick);
       };
-      return { ops: { start: () => defer(tick) }, observe: () => null };
+      return { operations: { start: () => defer(tick) }, observe: () => null };
     };
     const result = await runExperiment(
       experiment([{ atMs: 0, node: 'a', op: 'start' }], {
@@ -310,7 +323,7 @@ describe('lifecycle and verdicts', () => {
         throw new Error('handler');
       });
       return {
-        ops: {
+        operations: {
           send: (args) => channel.post(args),
           fail: () => {
             throw new Error('op');

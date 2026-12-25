@@ -10,7 +10,6 @@ import {
   reorder,
   runExperiment,
   shrinkExperiment,
-  TAB_OPERATIONS,
   type Experiment,
   type FaultRule,
   type Invariant,
@@ -19,6 +18,7 @@ import {
   type RunResult,
   type TraceEventType,
 } from '../src/index.js';
+import { TAB_OPERATIONS } from '../src/host.js';
 import {
   createMemoryHost,
   type MemoryApp,
@@ -34,11 +34,11 @@ const op = (atMs: number, node: string, name: string, args?: Json): PlannedOp =>
   ...(args !== undefined && { args }),
 });
 
-const experiment = (ops: PlannedOp[], overrides: Partial<Experiment> = {}): Experiment => ({
+const experiment = (operations: PlannedOp[], overrides: Partial<Experiment> = {}): Experiment => ({
   name: 'tabs',
   seed: 1,
   nodes: ['a', 'b'],
-  workload: () => ops,
+  workload: () => operations,
   faults: [],
   invariants: [],
   ...overrides,
@@ -72,7 +72,7 @@ const busy = ({
       () => got.push('failed'),
     );
   return {
-    ops: {
+    operations: {
       say: (text) => post(String(text)),
       later: () => void setTimer(() => post('timer'), 100),
       http: () => void http('normal'),
@@ -101,7 +101,7 @@ const run = (part: Experiment, seen: string[] = []) => {
     seen.push(url.slice('http://x.test/'.length));
     return { status: 200 };
   };
-  return runExperiment(part, createMemoryHost(busy, undefined, { server }));
+  return runExperiment(part, createMemoryHost(busy, { server }));
 };
 
 describe('a tab that goes away', () => {
@@ -158,11 +158,11 @@ describe('a tab that goes away', () => {
 
   it('takes a request with it that was sent earlier, even with keepalive', async () => {
     const app = ({ request }: MemoryNodeContext): MemoryApp => ({
-      ops: { go: () => void request({ url: 'http://x.test/', keepalive: true }, () => {}) },
+      operations: { go: () => void request({ url: 'http://x.test/', keepalive: true }, () => {}) },
       observe: () => 0,
     });
     const network = { faults: [{ policy: delay({ minMs: 100, maxMs: 100 }) }] };
-    const host = createMemoryHost(app, undefined, { server: () => ({ status: 200 }) });
+    const host = createMemoryHost(app, { server: () => ({ status: 200 }) });
     const plan = [op(0, 'a', 'go'), op(50, 'a', 'close')];
     const result = await runExperiment(experiment(plan, { network }), host);
     expect(result.verdict).toBe('passed');
@@ -181,7 +181,7 @@ describe('a tab that goes away', () => {
     const app = ({ storage }: MemoryNodeContext): MemoryApp => {
       const list = [1];
       return {
-        ops: {
+        operations: {
           go() {
             storage.set('k', list);
             list.push(2);
@@ -209,7 +209,7 @@ describe('a tab that goes away', () => {
 
   it('does not come back to finish uncontrolled work', async () => {
     const app = ({ defer, setTimer }: MemoryNodeContext): MemoryApp => ({
-      ops: { go: () => defer(() => void setTimer(() => {}, 1)) },
+      operations: { go: () => defer(() => void setTimer(() => {}, 1)) },
       observe: () => 0,
     });
     const go = (last: string) =>
@@ -220,7 +220,7 @@ describe('a tab that goes away', () => {
 
   it('reports an error while it is told', async () => {
     const app = (): MemoryApp => ({
-      ops: {},
+      operations: {},
       observe: () => 0,
       leave() {
         throw new Error('no');
@@ -282,10 +282,10 @@ describe('a closed tab', () => {
 
   it('does not count when states are compared', async () => {
     const faults = [{ policy: drop({ probability: 1 }), match: { to: 'c' } }];
-    const go = (ops: PlannedOp[]) =>
+    const go = (operations: PlannedOp[]) =>
       runExperiment(
         counterExperiment(1, faults, {
-          workload: () => [op(0, 'a', 'increment'), ...ops],
+          workload: () => [op(0, 'a', 'increment'), ...operations],
           invariants: [converged()],
         }),
         createMemoryHost(counters.delta),
@@ -312,7 +312,7 @@ describe('a tab that comes back', () => {
       channel.post(node);
       setTimer(() => {}, 10);
       const startedAt = now();
-      return { ops: {}, observe: () => startedAt };
+      return { operations: {}, observe: () => startedAt };
     };
     const plan = [op(7, 'a', 'reload'), op(30, 'a', 'crash'), op(40, 'a', 'open')];
     const result = await runExperiment(experiment(plan), createMemoryHost(app));
@@ -331,7 +331,7 @@ describe('a tab that comes back', () => {
     const stopped: string[] = [];
     const app = (): MemoryApp => {
       if (++starts > 2) throw new Error('broken data');
-      return { ops: {}, observe: () => 0 };
+      return { operations: {}, observe: () => 0 };
     };
     const host = createMemoryHost(app);
     const stop = (node: string) => (stopped.push(node), host.stop(node));
@@ -345,7 +345,7 @@ describe('a tab that comes back', () => {
 describe('the built-in operations', () => {
   it('cannot be replaced', async () => {
     for (const name of TAB_OPERATIONS) {
-      const app = (): MemoryApp => ({ ops: { [name]: () => {} }, observe: () => 0 });
+      const app = (): MemoryApp => ({ operations: { [name]: () => {} }, observe: () => 0 });
       const result = await runExperiment(experiment([]), createMemoryHost(app));
       expect(result.verdict).toBe('errored');
       expect(result.problems[0]).toContain(`The operation ${name} is built in`);
@@ -353,9 +353,9 @@ describe('the built-in operations', () => {
   });
 
   it('are refused for apps that share a page', async () => {
-    const app = (): MemoryApp => ({ ops: {}, observe: () => 0 });
+    const app = (): MemoryApp => ({ operations: {}, observe: () => 0 });
     for (const name of TAB_OPERATIONS) {
-      const host = createMemoryHost(app, undefined, { sharedPage: true });
+      const host = createMemoryHost(app, { sharedPage: true });
       const result = await runExperiment(experiment([op(0, 'b', name)]), host);
       expect(result.verdict).toBe('errored');
       expect(result.problems[0]).toMatch(
@@ -421,7 +421,7 @@ describe('any mix of operations, faults and restarts', () => {
       fc.asyncProperty(fc.integer(), plans, faults, async (seed, plan, rules) => {
         const nodes = ['a', 'b', 'c'];
         const part = experiment(plan, { seed, nodes, faults: rules, network: slow });
-        const host = createMemoryHost(busy, undefined, { server: () => ({ status: 200 }) });
+        const host = createMemoryHost(busy, { server: () => ({ status: 200 }) });
         const result = await runExperiment(part, host);
         expect(result.problems).toEqual([]);
         expect(result.verdict).toBe('passed');
@@ -458,7 +458,7 @@ describe('shrinking', () => {
   const note = ({ node, setTimer, storage }: MemoryNodeContext): MemoryApp => {
     let lines = (storage.get(node) ?? []) as readonly Json[];
     return {
-      ops: {
+      operations: {
         write(line) {
           lines = [...lines, line];
           setTimer(() => storage.set(node, lines), 300);
@@ -470,8 +470,8 @@ describe('shrinking', () => {
   const everyLineKept: Invariant = {
     name: 'everyLineKept',
     when: 'final',
-    check: ({ states, ops }) =>
-      ops.every(({ node, op: what, args, outcome }) => {
+    check: ({ states, operations }) =>
+      operations.every(({ node, op: what, args, outcome }) => {
         const lines = states.get(node) as readonly Json[] | undefined;
         return what !== 'write' || outcome.status !== 'ok' || !lines || lines.includes(args!);
       })

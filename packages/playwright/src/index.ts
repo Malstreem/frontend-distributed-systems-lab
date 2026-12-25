@@ -1,3 +1,5 @@
+// So that a test needs only this package.
+export * from '@frontquake/core';
 export { expect } from '@playwright/test';
 export {
   test,
@@ -7,4 +9,4 @@ export {
   type PageShrunk,
 } from './fixture.js';
 export type { PageApp, PageApps } from './loader.js';
-export { createPageHost, type PageHostOptions } from './host.js';
+export type { PageHostOptions } from './host.js';

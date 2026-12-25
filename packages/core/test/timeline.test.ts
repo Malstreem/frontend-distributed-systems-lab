@@ -33,7 +33,7 @@ const app = ({ open, request, setTimer, emit, listen, defer }: MemoryNodeContext
       () => void seen.push('error'),
     );
   return {
-    ops: {
+    operations: {
       add,
       abort: () => request({ url: 'http://shop.test' }, () => {}).abort(),
       later: () => {
@@ -65,7 +65,7 @@ const run = (plan: readonly PlannedOp[], overrides: Partial<Experiment> = {}) =>
       invariants: [],
       ...overrides,
     },
-    createMemoryHost(app, undefined, {
+    createMemoryHost(app, {
       server: ({ body = null }) => {
         items.push(body);
         return { status: 201 };
@@ -299,7 +299,7 @@ describe('the server', () => {
 
   it('makes a run inconclusive if it changes by itself', async () => {
     let reads = 0;
-    const host = createMemoryHost(app, undefined, { observeServer: () => Math.min(reads++, 2) });
+    const host = createMemoryHost(app, { observeServer: () => Math.min(reads++, 2) });
     const experiment = { name: 'x', seed: 1, nodes: ['a'], workload: () => [], faults: [] };
     const result = await runExperiment({ ...experiment, invariants: [] }, host);
     expect(result.verdict).toBe('inconclusive');

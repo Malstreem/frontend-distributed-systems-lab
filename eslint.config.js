@@ -66,7 +66,7 @@ export default tseslint.config(
   {
     files: ['packages/playwright/src/**'],
     rules: allowImports(
-      '\\.|node:|@playwright/test$|@frontquake/core(/protocol)?$',
+      '\\.|node:|@playwright/test$|@frontquake/core(/host|/protocol)?$',
       'The Playwright package may use core and Playwright. It loads the browser runtime as a script.',
     ),
   },

@@ -18,8 +18,10 @@ type Variant = 'absolute' | 'delta' | 'gcounter';
 const noLostIncrements: Invariant = {
   name: 'noLostIncrements',
   when: 'final',
-  check({ states, ops }) {
-    const expected = ops.filter((r) => r.op === 'increment' && r.outcome.status === 'ok').length;
+  check({ states, operations }) {
+    const expected = operations.filter(
+      (r) => r.op === 'increment' && r.outcome.status === 'ok',
+    ).length;
     if ([...states.values()].every((total) => total === expected)) return null;
     const actual = [...states].map(([node, total]) => `${node}=${total}`).join(' ');
     return `expected ${expected}, but ${actual}`;

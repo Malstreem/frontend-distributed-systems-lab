@@ -155,7 +155,7 @@ For the server, a `drop` rule under `network` with a window does the same today.
 | `NodeHost` | New `leave(node, how, nowMs)`, which is one step. `start` also receives the virtual time, and which life of the tab this is |
 | `NodeRuntime` | New command `leave` for the closing step |
 | `RuntimeConfig` | New `startMs`, the virtual time at the start, and `life` of the tab |
-| `History` | `states` lacks closed tabs |
+| `RunHistory` | `states` lacks closed tabs |
 | Trace | New events `node.closed`, with the way it happened, and `node.opened` |
 | `core` | New helper `isolate(node, window)` |
 | `PROTOCOL_VERSION` | 7 |

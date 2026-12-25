@@ -1,0 +1,153 @@
+export Experiment; // as in core
+
+export FaultContext; // as in core
+
+export FaultId; // as in core
+
+export FaultPolicy; // as in core
+
+export FaultRule; // as in core
+
+export FaultVerdict; // as in core
+
+export Invariant; // as in core
+
+export Json; // as in core
+
+export Link; // as in core
+
+export NetworkRule; // as in core
+
+export NodeId; // as in core
+
+export Only; // as in core
+
+export OpOutcome; // as in core
+
+export OpRecord; // as in core
+
+export PlannedOp; // as in core
+
+export ReportOptions; // as in core
+
+export RequestLeg; // as in core
+
+export Rng; // as in core
+
+export RunHistory; // as in core
+
+export RunResult; // as in core
+
+export RunVerdict; // as in core
+
+export ShrinkOptions; // as in core
+
+export Shrunk; // as in core
+
+export ShrunkFrom; // as in core
+
+export TimelineOptions; // as in core
+
+export TimerId; // as in core
+
+export Trace; // as in core
+
+export TraceComparison; // as in core
+
+export TraceEvent; // as in core
+
+export TraceEventType; // as in core
+
+export UnheardEvent; // as in core
+
+export UrlPattern; // as in core
+
+export Violation; // as in core
+
+export WaitingTimer; // as in core
+
+export assertPassed; // as in core
+
+export compareTraces; // as in core
+
+export converged; // as in core
+
+export delay; // as in core
+
+export drop; // as in core
+
+export duplicate; // as in core
+
+export expect; // Playwright's
+
+export formatComparison; // as in core
+
+export formatHtmlReport; // as in core
+
+export formatReport; // as in core
+
+export formatTimeline; // as in core
+
+export interface Frontquake {
+    check(experiment: PageExperiment): Promise<PageRunResult>;
+    run(experiment: PageExperiment): Promise<PageRunResult>;
+    replay(experiment: Omit<PageExperiment, 'seed'>, recorded: Trace | string): Promise<{
+        readonly result: PageRunResult;
+        readonly comparison: TraceComparison;
+    }>;
+    shrink(experiment: PageExperiment, options?: ShrinkOptions): Promise<PageShrunk>;
+}
+
+export interface PageApp {
+    readonly code?: UrlPattern | readonly UrlPattern[];
+    readonly ready?: (page: Page) => Promise<unknown>;
+    readonly optional?: boolean;
+}
+
+export interface PageExperiment extends Experiment, PageHostOptions {
+    readonly network?: NonNullable<Experiment['network']> & NonNullable<PageHostOptions['network']>;
+    readonly prepareContext?: (context: BrowserContext) => Promise<unknown>;
+}
+
+export interface PageHostOptions {
+    readonly url: string | ((node: NodeId) => string);
+    readonly apps?: PageApps;
+    readonly events?: readonly string[];
+    readonly operations: Readonly<Record<string, (page: Page, args: Json, node: NodeId) => Promise<unknown>>>;
+    readonly observe: (page: Page, node: NodeId) => Promise<Json>;
+    readonly observeServer?: () => Json | Promise<Json>;
+    readonly ready?: (page: Page) => Promise<unknown>;
+    readonly network?: {
+        readonly uncontrolled?: readonly UrlPattern[];
+    };
+    readonly startDate?: string | Date;
+    readonly timeoutMs?: number;
+    readonly quietMs?: number;
+}
+
+export interface PageRunResult extends RunResult {
+    readonly traceFile: string;
+    readonly reportFile?: string;
+}
+
+export interface PageShrunk extends Shrunk {
+    readonly smallest: PageRunResult;
+}
+
+export isolate; // as in core
+
+export noUncaughtErrors; // as in core
+
+export parseTrace; // as in core
+
+export reorder; // as in core
+
+export runExperiment; // as in core
+
+export serializeTrace; // as in core
+
+export shrinkExperiment; // as in core
+
+export test: import("@playwright/test").TestType<import("@playwright/test").PlaywrightTestArgs & import("@playwright/test").PlaywrightTestOptions & { frontquake: Frontquake; }, import("@playwright/test").PlaywrightWorkerArgs & import("@playwright/test").PlaywrightWorkerOptions>;
+
+export type PageApps = Readonly<Record<NodeId, PageApp>>;
