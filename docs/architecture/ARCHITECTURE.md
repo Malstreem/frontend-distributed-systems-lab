@@ -289,6 +289,7 @@ frontend-distributed-systems-lab/
 │   ├── browser/       # subpaths: . , ./inject (prebuilt IIFE)
 │   └── playwright/
 ├── examples/
+│   ├── federated-shop/
 │   ├── multi-tab-counter/
 │   └── shared-draft/
 ├── tests/integration/
@@ -305,9 +306,9 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 | Now (MVP) | Next, in this order | Later |
 |---|---|---|
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
-| In-memory host | 2. In-page event-bus adapter for microfrontends, then freeze the API | WebSocket, `localStorage` adapters |
+| In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Decision replay and shrinking | Inspector, CLI, React helpers |
-| Playwright host and fixture | 4. Node crash, restart, partition | Module Federation |
+| Playwright host and fixture | 4. Node crash, restart, partition | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions
 

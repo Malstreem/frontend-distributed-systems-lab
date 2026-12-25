@@ -1,6 +1,6 @@
 # Microfrontends on one page
 
-Status: **approved**. Steps F1 to F3 of the [build order](#7-build-order) are implemented, so experiments can run several apps on one real page. The example shop (F4) is still to come.
+Status: **approved** and implemented. The [federated shop](../../examples/federated-shop/src) is a complete example, with [experiments](../../tests/integration/shop.spec.ts).
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -152,7 +152,7 @@ Each step is one pull request with its own tests.
 | F1. Core. **Done** | Nodes that share a page, `load`, the new trace events, unheard events in the report, all with in-memory nodes | Property tests hold with shared pages. Old experiments give the same traces |
 | F2. Browser. **Done** | Finding the app from the call stack, recording events and listeners | Parity tests agree with native events. Attribution is right for every case in §2 |
 | F3. Playwright. **Done** | `apps`, `code`, holding and releasing scripts, `ready` | One seed gives the same trace in 20 of 20 runs on a Module Federation page |
-| F4. Example | A small shop built with Module Federation, in one broken and one correct version | The broken one fails and replays, and the correct one passes for every load order |
+| F4. Example. **Done** | A small shop built with Module Federation, in one broken and one correct version | The broken one fails and replays, and the correct one passes for every load order |
 
 ## 8. Decisions made
 
