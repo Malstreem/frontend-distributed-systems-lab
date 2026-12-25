@@ -4,6 +4,7 @@ import {
   PROTOCOL_VERSION,
   type EndpointId,
   type EndpointRecord,
+  type EventId,
   type Json,
   type MessageId,
   type NodeAction,
@@ -25,12 +26,15 @@ import type {
   RunResult,
   RunVerdict,
   TraceEventType,
+  UnheardEvent,
   Violation,
   WaitingTimer,
 } from './types.js';
 
 const DEFAULT_MAX_STEPS = 10_000;
 const DEFAULT_TIMER_MS = 5_000;
+/** Loads the app of a node that shares its page. */
+const LOAD = 'load';
 
 type Step =
   | { readonly type: 'op'; readonly op: PlannedOp }
@@ -46,6 +50,12 @@ type Step =
 interface Timer extends WaitingTimer {
   /** `seq` of the `timer.set` event. */
   readonly set: number;
+}
+
+interface SentEvent {
+  readonly unheard: Omit<UnheardEvent, 'nextListener'>;
+  /** `seq` of the latest `event.received` event. Listeners run one after another. */
+  received: number | undefined;
 }
 
 /** Messages from one node to one endpoint. */
@@ -75,9 +85,13 @@ class Run {
   readonly #copies = new Map<string, number>();
   /** Timers set but not yet fired or cleared. */
   readonly #timers = new Map<TimerId, Timer>();
+  readonly #events = new Map<EventId, SentEvent>();
+  readonly #listeners: { readonly name: string; readonly node: NodeId; readonly seq: number }[] =
+    [];
   /** Dropped messages the host is still holding. */
   readonly #discards: { readonly msgId: MessageId; readonly to: EndpointId }[] = [];
 
+  readonly #started: NodeId[] = [];
   readonly #states = new Map<NodeId, Json>();
   readonly #ops: OpRecord[] = [];
   readonly #history: History;
@@ -99,13 +113,12 @@ class Run {
 
   async execute(): Promise<RunResult> {
     const { name, seed } = this.#experiment;
-    const started: NodeId[] = [];
     let config: Json = null;
     try {
       const plan = this.#plan();
       config = this.#describe(plan);
       this.#record('experiment.started', { config: fingerprint(config) });
-      await this.#drive(plan, started);
+      await this.#drive(plan);
     } catch (error) {
       this.#errored = true;
       this.#problems.push(describeError(error));
@@ -113,7 +126,7 @@ class Run {
 
     this.#enter('collecting');
     let cleanupFailed = false;
-    for (const node of started) {
+    for (const node of this.#started) {
       try {
         await this.#host.stop(node);
         this.#record('node.stopped', null, { node });
@@ -133,21 +146,23 @@ class Run {
       waitingTimers: [...this.#timers.values()]
         .map(({ timer, node, dueMs }) => ({ timer, node, dueMs }))
         .sort((a, b) => a.dueMs - b.dueMs),
+      unheardEvents: this.#unheard(),
       trace: this.#recorder.finish({ experiment: name, seed, config, environment }),
     };
   }
 
   // ---- Lifecycle --------------------------------------------------------------
 
-  async #drive(plan: readonly PlannedOp[], started: NodeId[]): Promise<void> {
+  async #drive(plan: readonly PlannedOp[]): Promise<void> {
     const { nodes, settle, timers } = this.#experiment;
 
     this.#enter('booting');
     for (const node of nodes) {
-      started.push(node);
+      this.#started.push(node);
       const cause = this.#record('node.registered', null, { node });
-      this.#apply(await this.#host.start(node), cause);
-      await this.#observe(node, cause);
+      const loadLater = plan.some((op) => op.node === node && op.op === LOAD);
+      this.#apply(await this.#host.start(node, { loadLater }), cause);
+      await this.#observePage(node, cause);
       await this.#flushDiscards();
     }
 
@@ -240,7 +255,7 @@ class Run {
     this.#apply(effects, cause);
     this.#ops.push({ ...op, atMs: this.#nowMs, outcome });
     this.#record('op.completed', { op: name, outcome }, { node, cause });
-    await this.#observe(node, cause);
+    await this.#observePage(node, cause);
   }
 
   async #deliver({ msgId, to, scheduled }: Extract<Step, { type: 'delivery' }>): Promise<void> {
@@ -259,7 +274,7 @@ class Run {
     const cause = this.#record('message.received', data, origin);
     const options = { keep: remaining > 0, nowMs: this.#nowMs };
     this.#apply(await this.#host.deliver(to.id, msgId, options), cause);
-    await this.#observe(to.node, cause);
+    await this.#observePage(to.node, cause);
   }
 
   async #fire({ timer, node, set }: Timer): Promise<void> {
@@ -268,19 +283,24 @@ class Run {
     this.#apply(await this.#host.fire(timer, this.#nowMs), cause);
     // Only now, because the reply may report that a stray had already cleared it.
     this.#timers.delete(timer);
-    await this.#observe(node, cause);
+    await this.#observePage(node, cause);
   }
 
   #apply(effects: NodeEffects, cause?: number): void {
     for (const action of effects) {
       const stray = action.stray ?? false;
-      const node = this.#act(action, stray, stray ? undefined : cause);
+      const node = this.#act(action, stray, this.#causeOf(action, stray ? undefined : cause));
       if (stray) {
         // Counted as steps, so a page that sends forever still hits the budget.
         this.#steps++;
         this.#loseControl(`${node} acted outside a controlled step (${action.type})`, 'stray');
       }
     }
+  }
+
+  /** What a listener does is caused by the event it received, anything else by the step. */
+  #causeOf({ within }: NodeAction, step: number | undefined): number | undefined {
+    return within === undefined ? step : (this.#event(within).received ?? step);
   }
 
   /** Records one action and returns the node it belongs to. */
@@ -317,6 +337,28 @@ class Run {
         this.#timers.delete(timer.timer);
         this.#record('timer.cleared', { timer: timer.timer, stray }, origin(timer.node));
         return timer.node;
+      }
+      case 'event': {
+        const { id, node, name, preview } = action.event;
+        if (this.#events.has(id)) throw new Error(`Event reused: ${id}`);
+        const seq = this.#record('event.sent', { event: id, name, preview, stray }, origin(node));
+        const unheard = { seq, atMs: this.#nowMs, node, name };
+        this.#events.set(id, { unheard, received: undefined });
+        return node;
+      }
+      case 'event-received': {
+        const { node, event } = action;
+        const sent = this.#event(event);
+        const { name, seq } = sent.unheard;
+        const data = { event, name, stray };
+        sent.received = this.#record('event.received', data, { node, cause: seq });
+        return node;
+      }
+      case 'listen': {
+        const { node, name } = action;
+        const seq = this.#record('listener.added', { name, stray }, origin(node));
+        this.#listeners.push({ name, node, seq });
+        return node;
       }
       case 'error': {
         const { node, message } = action;
@@ -405,6 +447,13 @@ class Run {
   async #flushDiscards(): Promise<void> {
     for (const { msgId, to } of this.#discards.splice(0)) {
       if (this.#endpoints.has(to)) await this.#host.discard(to, msgId);
+    }
+  }
+
+  /** Reads the state of every node that a step on this node can have changed. */
+  async #observePage(node: NodeId, cause: number): Promise<void> {
+    for (const other of this.#host.sharing(node)) {
+      if (this.#started.includes(other)) await this.#observe(other, cause);
     }
   }
 
@@ -510,6 +559,26 @@ class Run {
     const endpoint = this.#endpoints.get(id);
     if (!endpoint) throw new Error(`Host reported an unknown endpoint: ${id}`);
     return endpoint;
+  }
+
+  #event(id: EventId): SentEvent {
+    const event = this.#events.get(id);
+    if (!event) throw new Error(`Host reported an unknown event: ${id}`);
+    return event;
+  }
+
+  #unheard(): UnheardEvent[] {
+    return [...this.#events.values()]
+      .filter(({ received }) => received === undefined)
+      .map(({ unheard }) => {
+        const next = this.#listeners.find(
+          ({ name, seq }) => name === unheard.name && seq > unheard.seq,
+        );
+        const nextListener = next
+          ? { node: next.node, atMs: this.#recorder.events[next.seq]!.atMs }
+          : null;
+        return { ...unheard, nextListener };
+      });
   }
 
   #loseControl(problem: string, reason: 'stray' | 'budget'): void {

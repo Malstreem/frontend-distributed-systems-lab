@@ -72,7 +72,13 @@ export interface NodeHost {
   readonly guarantees: TransportGuarantees;
   /** Versions and similar facts, stored in the trace header. */
   readonly environment: Json;
-  start(node: NodeId): Promise<NodeEffects>;
+  /**
+   * With `loadLater`, the workload has a `load` operation for this node. A host whose nodes
+   * share a page then waits for it before it loads the node's app. Other hosts ignore this.
+   */
+  start(node: NodeId, options: { readonly loadLater: boolean }): Promise<NodeEffects>;
+  /** The nodes on the same page, including this one. A step can change the state of each. */
+  sharing(node: NodeId): readonly NodeId[];
   invoke(
     node: NodeId,
     op: string,
@@ -88,6 +94,7 @@ export interface NodeHost {
   /** Runs the callback of a waiting timer as a complete step. */
   fire(timer: TimerId, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): Promise<void>;
+  /** Null for a node whose app is not loaded yet. */
   observe(node: NodeId): Promise<Json>;
   /** Also called for a node whose `start` rejected. */
   stop(node: NodeId): Promise<void>;
@@ -161,6 +168,16 @@ export interface WaitingTimer {
   readonly dueMs: number;
 }
 
+export interface UnheardEvent {
+  /** `seq` of the `event.sent` event. */
+  readonly seq: number;
+  readonly atMs: number;
+  readonly node: NodeId;
+  readonly name: string;
+  /** Who started to listen for it next, too late for this one. */
+  readonly nextListener: { readonly node: NodeId; readonly atMs: number } | null;
+}
+
 export interface RunResult {
   readonly verdict: RunVerdict;
   readonly violations: readonly Violation[];
@@ -168,6 +185,8 @@ export interface RunResult {
   readonly problems: readonly string[];
   /** Timers that had not fired when the run ended, earliest first. */
   readonly waitingTimers: readonly WaitingTimer[];
+  /** Events between apps on one page that had no listener, in order. */
+  readonly unheardEvents: readonly UnheardEvent[];
   readonly trace: Trace;
 }
 
@@ -195,6 +214,9 @@ export type TraceEventType =
   | 'timer.set'
   | 'timer.cleared'
   | 'timer.fired'
+  | 'event.sent'
+  | 'event.received'
+  | 'listener.added'
   | 'state.changed'
   | 'invariant.violated';
 

@@ -2,6 +2,7 @@ import { snapshot } from './json.js';
 import type {
   EndpointId,
   EndpointRecord,
+  EventId,
   Json,
   MessageId,
   NodeAction,
@@ -28,6 +29,10 @@ export interface MemoryNodeContext {
   /** Virtual time of the current step. */
   now(): number;
   setTimer(work: () => void, delayMs: number): MemoryTimer;
+  /** Calls the listeners on this page before it returns, like `window.dispatchEvent`. */
+  emit(name: string, detail?: Json): void;
+  /** Returns a function that stops listening. */
+  listen(name: string, listener: (detail: Json) => void): () => void;
   /** Runs work outside any step, the way a network callback would. */
   defer(work: () => void): void;
 }
@@ -42,6 +47,12 @@ export interface MemoryHost extends NodeHost {
   readonly heldCount: number;
 }
 
+interface Listener {
+  readonly node: NodeId;
+  readonly name: string;
+  readonly run: (detail: Json) => void;
+}
+
 interface Endpoint extends EndpointRecord {
   readonly onMessage: (message: Json) => void;
   readonly inbox: Map<MessageId, Json>;
@@ -54,15 +65,28 @@ interface Endpoint extends EndpointRecord {
 export function createMemoryHost(
   createApp: (context: MemoryNodeContext) => MemoryApp,
   guarantees: TransportGuarantees = { ordered: true, lossless: true, noDuplicates: true },
+  options: {
+    /** All nodes are apps on one page: they hear each other's events and can `load` later. */
+    readonly sharedPage?: boolean;
+  } = {},
 ): MemoryHost {
+  const { sharedPage = false } = options;
+  const started: NodeId[] = [];
   const apps = new Map<NodeId, MemoryApp>();
   const endpoints = new Map<EndpointId, Endpoint>();
   const counters = new Map<string, number>();
   const timers = new Map<TimerId, { readonly node: NodeId; readonly work: () => void }>();
+  const listeners = new Set<Listener>();
   const deferred: (() => void)[] = [];
   let now = 0;
   /** Actions of the current step. */
   let actions: NodeAction[] = [];
+  /** The event whose listener is running. */
+  let within: EventId | undefined;
+
+  const act = (action: NodeAction): void => {
+    actions.push(within === undefined ? action : { ...action, within });
+  };
 
   const nextId = (prefix: string): string => {
     const count = (counters.get(prefix) ?? 0) + 1;
@@ -86,7 +110,7 @@ export function createMemoryHost(
   const open = (node: NodeId, channel: string, onMessage: Endpoint['onMessage']): MemoryChannel => {
     const id = nextId(`${node}/ep`);
     endpoints.set(id, { id, node, channel, onMessage, inbox: new Map() });
-    actions.push({ type: 'open', endpoint: { id, node, channel } });
+    act({ type: 'open', endpoint: { id, node, channel } });
     return {
       post(message) {
         if (!endpoints.has(id)) throw new Error('Channel is closed');
@@ -96,13 +120,13 @@ export function createMemoryHost(
             other.inbox.set(msgId, snapshot(message));
           }
         }
-        actions.push({
+        act({
           type: 'send',
           send: { msgId, from: id, channel, preview: snapshot(message) },
         });
       },
       close() {
-        if (endpoints.delete(id)) actions.push({ type: 'close', endpoint: id });
+        if (endpoints.delete(id)) act({ type: 'close', endpoint: id });
       },
     };
   };
@@ -110,12 +134,54 @@ export function createMemoryHost(
   const setTimer = (node: NodeId, work: () => void, delayMs: number): MemoryTimer => {
     const id = nextId(`${node}/t`);
     timers.set(id, { node, work });
-    actions.push({ type: 'timer-set', timer: { id, node, delayMs } });
+    act({ type: 'timer-set', timer: { id, node, delayMs } });
     return {
       clear() {
-        if (timers.delete(id)) actions.push({ type: 'timer-clear', timer: id });
+        if (timers.delete(id)) act({ type: 'timer-clear', timer: id });
       },
     };
+  };
+
+  const onPageOf = (node: NodeId): readonly NodeId[] => (sharedPage ? started : [node]);
+
+  const emit = (node: NodeId, name: string, detail: Json): void => {
+    const id = nextId(`${node}/e`);
+    act({ type: 'event', event: { id, node, name, preview: snapshot(detail) } });
+    const outer = within;
+    within = id;
+    for (const listener of [...listeners]) {
+      // An earlier listener may have removed it.
+      if (listener.name !== name || !listeners.has(listener)) continue;
+      if (!onPageOf(node).includes(listener.node)) continue;
+      act({ type: 'event-received', event: id, node: listener.node });
+      try {
+        listener.run(detail);
+      } catch (error) {
+        // As in browsers, it stops neither the sender nor the other listeners.
+        act({ type: 'error', node: listener.node, message: String(error) });
+      }
+    }
+    within = outer;
+  };
+
+  const listen = (node: NodeId, name: string, run: Listener['run']): (() => void) => {
+    const listener = { node, name, run };
+    listeners.add(listener);
+    act({ type: 'listen', node, name });
+    return () => void listeners.delete(listener);
+  };
+
+  const load = (node: NodeId): void => {
+    const context: MemoryNodeContext = {
+      node,
+      open: (channel, onMessage) => open(node, channel, onMessage),
+      now: () => now,
+      setTimer: (work, delayMs) => setTimer(node, work, delayMs),
+      emit: (name, detail = null) => emit(node, name, detail),
+      listen: (name, listener) => listen(node, name, listener),
+      defer: (work) => deferred.push(work),
+    };
+    apps.set(node, createApp(context));
   };
 
   const app = (node: NodeId): MemoryApp => {
@@ -137,24 +203,27 @@ export function createMemoryHost(
     get heldCount() {
       return [...endpoints.values()].reduce((sum, { inbox }) => sum + inbox.size, 0);
     },
-    async start(node) {
-      const { effects, error } = step(() => {
-        const context: MemoryNodeContext = {
-          node,
-          open: (channel, onMessage) => open(node, channel, onMessage),
-          now: () => now,
-          setTimer: (work, delayMs) => setTimer(node, work, delayMs),
-          defer: (work) => deferred.push(work),
-        };
-        apps.set(node, createApp(context));
-      });
+    async start(node, { loadLater }) {
+      started.push(node);
+      if (sharedPage && loadLater) return [];
+      const { effects, error } = step(() => load(node));
       if (!apps.has(node)) throw new Error(`${node} failed to start: ${error}`);
       return effects;
     },
+    sharing: onPageOf,
     async invoke(node, op, args, nowMs) {
       now = nowMs;
-      const run = app(node).ops[op];
-      if (!run) throw new Error(`Unknown operation: ${op}`);
+      let run: (args: Json) => Json | void;
+      if (sharedPage && op === 'load') {
+        if (apps.has(node)) throw new Error(`${node} is already loaded`);
+        run = () => load(node);
+      } else if (sharedPage && !apps.has(node)) {
+        return { outcome: { status: 'failed', reason: `${node} is not loaded` }, effects: [] };
+      } else {
+        const found = app(node).ops[op];
+        if (!found) throw new Error(`Unknown operation: ${op}`);
+        run = found;
+      }
       const { result, error, effects } = step(() => run(args));
       if (error !== undefined) return { outcome: { status: 'failed', reason: error }, effects };
       return {
@@ -181,13 +250,14 @@ export function createMemoryHost(
       held(to, msgId).endpoint.inbox.delete(msgId);
     },
     async observe(node) {
-      return app(node).observe();
+      return sharedPage && !apps.has(node) ? null : app(node).observe();
     },
     async stop(node) {
       apps.delete(node);
       for (const endpoint of [...endpoints.values()]) {
         if (endpoint.node === node) endpoints.delete(endpoint.id);
       }
+      for (const listener of [...listeners]) if (listener.node === node) listeners.delete(listener);
       for (const [id, timer] of [...timers]) if (timer.node === node) timers.delete(id);
     },
     async quiet() {

@@ -253,8 +253,8 @@ describe('lifecycle and verdicts', () => {
   it('is inconclusive when a node uses something unmanaged', async () => {
     const host = createMemoryHost(inbox);
     const start = host.start;
-    host.start = async (node) => [
-      ...(await start(node)),
+    host.start = async (node, options) => [
+      ...(await start(node, options)),
       { type: 'unmanaged', node, what: 'a worker' },
     ];
     const result = await runExperiment(experiment([], { nodes: ['a'] }), host);

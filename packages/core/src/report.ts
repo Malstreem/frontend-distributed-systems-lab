@@ -4,19 +4,21 @@ import type { TraceComparison } from './trace.js';
 import type { RunResult, TraceEvent } from './types.js';
 
 const CONTEXT_EVENTS = 8;
+const UNHEARD_EVENTS = 3;
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
 export function formatReport(
-  { verdict, violations, problems, waitingTimers, trace }: RunResult,
+  { verdict, violations, problems, waitingTimers, unheardEvents, trace }: RunResult,
   options: { readonly traceFile?: string } = {},
 ): string {
   const { experiment, seed, config } = trace.header;
   const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
-  const nodes = (config as { nodes?: readonly string[] } | null)?.nodes?.length ?? 0;
+  const nodes = (config as { nodes?: readonly string[] } | null)?.nodes ?? [];
+  const nodeWidth = Math.max(4, ...nodes.map(({ length }) => length));
   const fired = count('timer.fired');
   const lines = [
     `${verdict.toUpperCase()}  ${experiment}  seed=${seed}`,
-    `  ${nodes} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
+    `  ${nodes.length} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
       `${count('message.dropped')} drops, ${count('message.duplicated')} duplications` +
       (fired > 0 ? `, ${fired} timers fired` : ''),
   ];
@@ -26,6 +28,18 @@ export function formatReport(
   const unnatural = trace.events.filter((e) => field(e, 'exceedsTransport') === true).length;
   if (unnatural > 0) {
     lines.push('', `  ${unnatural} injected faults go beyond what this transport normally does.`);
+  }
+
+  if (unheardEvents.length > 0) {
+    lines.push('', `  Events that nobody was listening for: ${unheardEvents.length}.`);
+    for (const { seq, atMs, node, name, nextListener } of unheardEvents.slice(0, UNHEARD_EVENTS)) {
+      const next = nextListener
+        ? `${nextListener.node} started to listen at ${nextListener.atMs}ms`
+        : 'nobody listened later either';
+      lines.push(`    #${seq} ${name} from ${node} at ${atMs}ms, ${next}`);
+    }
+    const more = unheardEvents.length - UNHEARD_EVENTS;
+    if (more > 0) lines.push(`    and ${more} more`);
   }
 
   const [next] = waitingTimers;
@@ -41,7 +55,9 @@ export function formatReport(
     const end = violations[0]?.seq ?? trace.events.length;
     const relevant = trace.events.slice(0, end).filter((event) => !isRoutine(event));
     lines.push('', '  Leading up to it:');
-    for (const event of relevant.slice(-CONTEXT_EVENTS)) lines.push(`   ${formatEvent(event)}`);
+    for (const event of relevant.slice(-CONTEXT_EVENTS)) {
+      lines.push(`   ${formatEvent(event, nodeWidth)}`);
+    }
   }
   lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
   return lines.join('\n');
@@ -69,15 +85,17 @@ function isRoutine(event: TraceEvent): boolean {
   if (event.type === 'op.completed') {
     return (field(event, 'outcome') as { status: string }).status === 'ok';
   }
-  return ['phase.entered', 'node.stopped', 'timer.set', 'timer.cleared'].includes(event.type);
+  return ['phase.entered', 'node.stopped', 'timer.set', 'timer.cleared', 'listener.added'].includes(
+    event.type,
+  );
 }
 
-function formatEvent(event: TraceEvent): string {
+function formatEvent(event: TraceEvent, nodeWidth = 4): string {
   const { seq, atMs, node, cause, type } = event;
   return [
     `#${seq}`.padStart(5),
     `t=${atMs}ms`.padEnd(8),
-    (node ?? '').padEnd(4),
+    (node ?? '').padEnd(nodeWidth),
     type.padEnd(22),
     describe(event) + (cause === undefined ? '' : `  (from #${cause})`),
   ]
@@ -106,6 +124,11 @@ function describe(event: TraceEvent): string {
     case 'timer.cleared':
     case 'timer.fired':
       return String(field(event, 'timer'));
+    case 'event.sent':
+      return `${field(event, 'name')} ${stableStringify(field(event, 'preview') ?? null)}`;
+    case 'event.received':
+    case 'listener.added':
+      return String(field(event, 'name'));
     case 'state.changed':
       return stableStringify(field(event, 'state') ?? null);
     default:
