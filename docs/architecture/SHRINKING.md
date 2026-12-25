@@ -1,6 +1,6 @@
 # Shrinking a failure
 
-Status: **approved**. Step S1 of the [build order](#7-build-order) is implemented, so `shrinkExperiment` works with in-memory nodes. `fds.shrink` for real pages is still missing.
+Status: **implemented**, both for in-memory nodes and for real pages.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §11 (replay).
 
 ## 1. The problem
@@ -79,7 +79,7 @@ The report starts with what was removed. For the order form with seed 1:
 FAILED  resend orders  seed=1
   2 nodes, 2 operations, 0 deliveries, 0 drops, 0 duplications, 4 timers fired, 3 requests (1 lost)
 
-  Shrunk in 20 runs: operations 4 → 2, faults 15 → 1.
+  Shrunk in 18 runs: operations 4 → 2, faults 15 → 1.
   Operations: 219ms ann order "tea", 850ms ann order "bread"
   Faults:     network/1:drop/ann/response/1
 
@@ -105,7 +105,7 @@ await fds.run({
 - **Shrinking happens on request**, not after every failure. A search over many seeds would otherwise shrink each failure, and tests that expect a failure would take 10 to 40 times as long.
 - **A fault's name** gives the rule, the link, and the position on that link, counted from 0. Here, rule 1 dropped the second answer to `ann`.
 - **`maxRuns`** limits the work, 100 by default. The best result so far is returned, and the report says that the limit was reached. One more run confirms the result.
-- **Time spent shrinking does not count** towards the timeout of the Playwright test.
+- **Time spent shrinking does not count** towards the timeout of the Playwright test. Each run may take as long as the whole test, so a stuck one still ends it.
 - **Only the smallest run is saved** as a trace. `fds.replay` works with it, because the trace contains `only`.
 
 ## 5. How it works
@@ -157,7 +157,7 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | S1. Core. **Done** | `only`, `faults` in the result, `shrinkExperiment` and the report, with in-memory nodes | For many seeds: the full list gives the original trace, every result fails, and no single item can be left out. Old experiments give the same traces |
-| S2. Playwright | `fds.shrink`, replaying a small run, and the README | A failure of every broken example shrinks to at most two operations and one fault, and replays identically |
+| S2. Playwright. **Done** | `fds.shrink`, replaying a small run, and the README | A failure of every broken example shrinks to at most two operations and one fault, and replays identically |
 
 ## 8. Decisions made
 

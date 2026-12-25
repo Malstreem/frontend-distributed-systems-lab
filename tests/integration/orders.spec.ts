@@ -166,3 +166,13 @@ test.describe('sending an order again with its key', () => {
     });
   }
 });
+
+test('shrinks a failure of the broken form to one lost answer', async ({ fds }) => {
+  const experiment = orders('resend', 1, everyFault);
+  const { smallest, only } = await fds.shrink(experiment);
+  expect(smallest.verdict).toBe('failed');
+  expect(only.operations.length).toBeLessThanOrEqual(2);
+  expect(only.faults).toEqual([expect.stringMatching(/^network\/1:drop\/ann\/response\//)]);
+  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+});
