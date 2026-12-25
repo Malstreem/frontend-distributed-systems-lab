@@ -100,6 +100,11 @@ interface PageNode {
 
 /** Time for Playwright's own timeout to fire first, since its errors say more. */
 const TIMEOUT_MARGIN_MS = 1000;
+/** How it shows that a page is not the one that was opened. The first is what Playwright says. */
+const LEFT = /Execution context was destroyed|Did the page navigate|The page has no runtime/;
+const LEFT_MESSAGE =
+  'The page loaded again or went to another one by itself, which a run cannot follow. ' +
+  'To reload or close it on purpose, use the built-in operations';
 const DEFAULT_START_DATE = '2025-01-01T00:00:00Z';
 
 const runtimeScript = readFileSync(
@@ -141,10 +146,14 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
         throw new Error(`${what} did not finish within ${timeoutMs + TIMEOUT_MARGIN_MS} ms`);
       },
     );
-    return Promise.race([work, expired]).finally(() => {
-      abort.abort();
-      expired.catch(() => {});
-    });
+    return Promise.race([work, expired])
+      .catch((error: unknown) => {
+        throw LEFT.test(String(error)) ? new Error(`${LEFT_MESSAGE} (${what})`) : error;
+      })
+      .finally(() => {
+        abort.abort();
+        expired.catch(() => {});
+      });
   };
 
   const command = <K extends Exclude<keyof NodeRuntime, 'version'>>(
@@ -156,7 +165,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       page.evaluate(
         ([global, method, values]) => {
           const runtime = (globalThis as unknown as Record<string, NodeRuntime>)[global];
-          if (!runtime) throw new Error('The page has no runtime. Did it navigate elsewhere?');
+          if (!runtime) throw new Error('The page has no runtime');
           return (runtime[method] as (...values: unknown[]) => never)(...values);
         },
         [RUNTIME_GLOBAL, name, args as unknown[]] as const,
@@ -366,8 +375,11 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       const pageNode = nodes.get(node);
       nodes.delete(node);
       if (pageNode) await limit(pageNode.page.close(), `Closing ${node}`);
-      if (allowed.has(node) && !loaded.has(node)) {
-        throw new Error(`The page never asked for its code: ${String(apps![node]!.code)}`);
+      if (allowed.has(node) && !loaded.has(node) && !apps![node]!.optional) {
+        throw new Error(
+          `The page never asked for its code: ${String(apps![node]!.code)}. ` +
+            'If not every run opens this app, set optional: true.',
+        );
       }
     },
 

@@ -276,6 +276,8 @@ workload: (rng) => [
 - **`code`** matches the scripts that contain only this app, not code it shares with others. In Module Federation, `exposes: { './app': { import: './src/cart', name: 'cart-app' } }` gives that file a fixed name. For development builds, add the source names, such as `webpack://cart/./src/**`.
 - **`load`** is a built-in operation. Apps that the workload does not load come at the start, in the order of `nodes`.
 - **`ready`**, next to `code`, can wait until the app is usable. By default, a quiet page is enough.
+- **`optional: true`**, also next to `code`, is for an app that not every run opens, such as the page behind a login link. Without it, a run that never asks for the app is an error, because the pattern in `code` is probably wrong.
+- **To test an app that is down**, block its files in `prepareContext`, for example with `context.route('**/cart/*.js', (route) => route.abort())`.
 - **`events`** lists the DOM events to record. The browser delivers them as always, since a real page never delays or loses one.
 - An app that has not loaded yet has the state `null`, and operations on it fail.
 

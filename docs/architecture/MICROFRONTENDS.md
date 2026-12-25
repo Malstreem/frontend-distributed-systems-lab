@@ -136,12 +136,21 @@ Experiments with one app per tab keep working unchanged, and the pinned trace ha
 - **An app's code must not depend on a controlled request to load.** Module Federation can look up its remotes in a manifest that it loads with `fetch`. List such URLs in [`network.uncontrolled`](FETCH.md). Untested.
 - **Apps bundled into one file cannot be told apart** in a production build. Apps that are deployed separately always have files of their own.
 - **One page per run.** Several tabs with several apps each come later.
-- **A wrong `code` pattern gives wrong names.** Two checks help: a pattern that matches no file is an error, and so is a file that matches two apps. A pattern that also matches shared code is not noticed.
+- **A wrong `code` pattern gives wrong names.** Two checks help: a pattern that matches no file is an error, unless the app is `optional`, and so is a file that matches two apps. A pattern that also matches shared code is not noticed.
+- **Files that fail to load are not a fault rule yet.** A test can block them for the whole run in `prepareContext`, but not for a moment that the seed picks.
+- **The report says that an app `opens`** at the start, also when it waits for `load`. The trace does not record the difference.
 - **An operation cannot wait for code that it makes the page load.** Scripts load once the operation is over. Let it click, and use the new view in a later operation.
 - **A strict content security policy** must allow `connect-src 'self'`, because the page asks the host for its scripts. Otherwise the run is `errored`, and the message says why.
 - **Service workers** can bring in code without a request we see. Untested. Preloaded scripts are held like others.
 - **Frameworks other than webpack's Module Federation** (single-spa, import maps, Vite) should work, since only file names matter. Only plain ES modules and webpack were tried.
 - **Firefox and WebKit** write call stacks differently. Untested, like the rest of the framework there.
+
+### Tried on a complete app
+
+A webpack 5 app that was not written for this framework: a container with React 17, Material UI, React Router and two lazy remotes, built as it is deployed. It needed no changes, and one seed always gave the same trace. The trial led to `optional`, because a view behind a link is not opened in every run. Two things were useful to know:
+
+- **Holding all files of an app** worked here, unlike in §2, because the other apps have their own copies of shared code. It shows what the page does while that app is slow: `code: '**/auth/latest/*.js'`.
+- **Clicks on things that are not there wait for Playwright's timeout.** A short one, such as `click({ timeout: 1000 })`, keeps random workloads fast.
 
 ## 7. Build order
 

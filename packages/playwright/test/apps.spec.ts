@@ -397,6 +397,19 @@ test.describe('several apps on one page', () => {
   });
 });
 
+test('an optional app may stay away', async ({ frontquake }) => {
+  const files = { ...SHOP, '/shell.js': "import('/catalogue/app.js');" };
+  const cart = { code: '**/cart/*.js', optional: true };
+  const apps = { ...shop().apps, cart };
+  const without = await frontquake.run(shop({ apps }, files));
+  expect(without).toMatchObject({ verdict: 'passed', problems: [] });
+  expect(states(without, 'cart')).toEqual([[0, null]]);
+  // If it comes, nothing is different.
+  const [optional, usual] = [await frontquake.run(shop({ apps })), await frontquake.run(shop())];
+  expect(optional.verdict).toBe('passed');
+  expect(optional.trace.hash).toBe(usual.trace.hash);
+});
+
 test.describe('mistakes in the description of apps', () => {
   const cases: Record<string, [Partial<PageExperiment>, RegExp]> = {
     'a pattern that no file matches': [

@@ -18,6 +18,11 @@ export interface PageApp {
    * needs either.
    */
   readonly ready?: (page: Page) => Promise<unknown>;
+  /**
+   * Set this for an app that the page may never ask for, such as a view that not every run opens.
+   * Otherwise such a run is `errored`, because `code` is probably wrong.
+   */
+  readonly optional?: boolean;
 }
 
 export type PageApps = Readonly<Record<NodeId, PageApp>>;
