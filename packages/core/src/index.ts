@@ -6,4 +6,5 @@ export { patternSource, type UrlPattern } from './pattern.js';
 export { createRng } from './rng.js';
 export { assertPassed, formatComparison, formatReport } from './report.js';
 export { runExperiment } from './run.js';
+export { shrinkExperiment, type ShrinkOptions, type Shrunk } from './shrink.js';
 export { compareTraces, parseTrace, serializeTrace, type TraceComparison } from './trace.js';

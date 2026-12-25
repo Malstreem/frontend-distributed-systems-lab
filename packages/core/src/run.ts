@@ -1,4 +1,4 @@
-import { decide, DELIVER_NOW, matchesLink } from './faults.js';
+import { decide, DELIVER_NOW, matchesLink, type Decision } from './faults.js';
 import { snapshot, stableStringify } from './json.js';
 import { patternSource, withoutQuery } from './pattern.js';
 import {
@@ -21,6 +21,9 @@ import { createRng } from './rng.js';
 import { fingerprint, Recorder } from './trace.js';
 import type {
   Experiment,
+  FaultContext,
+  FaultId,
+  FaultRule,
   History,
   Invariant,
   NetworkRule,
@@ -122,6 +125,7 @@ class Run {
   readonly #ops: OpRecord[] = [];
   readonly #history: History;
 
+  readonly #faults: FaultId[] = [];
   readonly #violations: Violation[] = [];
   readonly #problems: string[] = [];
   #errored = false;
@@ -173,6 +177,7 @@ class Run {
         .map(({ timer, node, dueMs }) => ({ timer, node, dueMs }))
         .sort((a, b) => a.dueMs - b.dueMs),
       unheardEvents: this.#unheard(),
+      faults: this.#faults,
       trace: this.#recorder.finish({ experiment: name, seed, config, environment }),
     };
   }
@@ -490,11 +495,14 @@ class Run {
       index: lane.sent++,
       nowMs: this.#nowMs,
     };
-    const { deliveries, mayOvertake, by } = this.#faultsActive
-      ? decide(this.#experiment.faults, this.#experiment.seed, laneId, context, (rule) =>
-          matchesLink(rule, context.link),
-        )
-      : { ...DELIVER_NOW, by: [] };
+    const { faults } = this.#experiment;
+    const { deliveries, mayOvertake, by } = this.#decide(
+      'messages',
+      faults,
+      laneId,
+      context,
+      (rule) => matchesLink(rule, context.link),
+    );
 
     const { guarantees } = this.#host;
     const origin = { node: to.node, cause: sent };
@@ -524,6 +532,23 @@ class Run {
     }
   }
 
+  /** Asks the rules, unless the run is settling, and notes every fault. */
+  #decide<Rule extends Pick<FaultRule, 'policy' | 'window'>>(
+    group: 'messages' | 'network',
+    rules: readonly Rule[],
+    laneId: string,
+    context: FaultContext,
+    matches: (rule: Rule) => boolean,
+  ): Decision {
+    if (!this.#faultsActive) return { ...DELIVER_NOW, by: [], lostAfterMs: 0 };
+    const { seed, only } = this.#experiment;
+    const name = (label: string): FaultId => `${group}/${label}/${laneId}/${context.index}`;
+    const allows = (label: string) => !only || only.faults.includes(name(label));
+    const decision = decide(rules, seed, laneId, context, matches, allows);
+    this.#faults.push(...decision.by.map(name));
+    return decision;
+  }
+
   /** Decides when one leg of a request arrives, or that it is lost. */
   #schedule(request: OpenRequest, leg: RequestLeg, cause: number): void {
     const { id, node, method, url } = request;
@@ -537,11 +562,13 @@ class Run {
       nowMs: this.#nowMs,
     };
     const { faults = [] } = this.#experiment.network ?? {};
-    const { deliveries, by, lostAfterMs } = this.#faultsActive
-      ? decide(faults, this.#experiment.seed, laneId, context, (rule) =>
-          matchesRequest(rule, request, leg),
-        )
-      : { ...DELIVER_NOW, by: [], lostAfterMs: 0 };
+    const { deliveries, by, lostAfterMs } = this.#decide(
+      'network',
+      faults,
+      laneId,
+      context,
+      (rule) => matchesRequest(rule, request, leg),
+    );
     if (deliveries.length > 1) throw new Error(ONLY_ONCE);
     const lost = deliveries.length === 0;
     const delayMs = deliveries[0]?.delayMs ?? lostAfterMs;
@@ -612,7 +639,7 @@ class Run {
 
   /** Validates the experiment and expands its workload. */
   #plan(): readonly PlannedOp[] {
-    const { seed, nodes, workload, faults, network, settle, timers } = this.#experiment;
+    const { seed, nodes, workload, faults, network, settle, timers, only } = this.#experiment;
     requireWhole('seed', seed, Number.MIN_SAFE_INTEGER);
     requireWhole('maxSteps', this.#maxSteps, 1);
     if (settle) requireWhole('settle.rounds', settle.rounds);
@@ -634,7 +661,14 @@ class Run {
       ...requestFaults.map(({ match }) => match?.node),
     ];
     for (const node of named) if (node !== undefined) this.#requireNode(node, 'A fault rule');
-    const plan = workload(createRng(seed, 'workload'), nodes);
+    for (const id of only?.faults ?? []) {
+      const [group, label] = id.split('/');
+      const rules = { messages: faults, network: requestFaults }[group!];
+      if (!rules?.some(({ policy }, i) => `${i}:${policy.kind}` === label)) {
+        throw new Error(`The fault ${id} in only does not belong to any rule`);
+      }
+    }
+    const plan = only?.operations ?? workload(createRng(seed, 'workload'), nodes);
     for (const { node, op, atMs } of plan) {
       this.#requireNode(node, `Operation ${op}`);
       requireWhole(`atMs of operation ${op}`, atMs);
@@ -651,7 +685,7 @@ class Run {
   /** Everything about the experiment that is data rather than code. */
   #describe(plan: readonly PlannedOp[]): Json {
     const { name, seed, nodes, faults, network, settle } = this.#experiment;
-    const { timers, invariants, allowStrays } = this.#experiment;
+    const { timers, invariants, allowStrays, only } = this.#experiment;
     return snapshot({
       name,
       seed,
@@ -672,6 +706,8 @@ class Run {
         })),
       },
       settle,
+      // The plan already holds the operations.
+      only: only && { faults: only.faults },
       timers,
       invariants: invariants.map((invariant) => invariant.name),
       maxSteps: this.#maxSteps,

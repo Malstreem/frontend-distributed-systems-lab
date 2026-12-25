@@ -344,7 +344,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done. Next comes **shrinking** a failure to its smallest set of faults.
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done. Next comes **[shrinking](docs/architecture/SHRINKING.md)** a failure to a few operations and faults. In progress: it works for in-memory nodes, Playwright tests do not offer it yet.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
@@ -379,7 +379,7 @@ Packages use each other's build output, so run `pnpm build` again after changing
 
 On Windows, keep the checkout path short. In a very deep folder some tool files pass 260 characters, and the build fails with `spawn ... esbuild.exe ENOENT`. Tests can fail there too.
 
-To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs`, `timers.mjs` and `fetch.mjs` need `playwright-core` installed and the path to a Chromium executable as their argument.
+To rerun the evidence scripts: `variants.mjs` needs only Node.js. `shrinking.mjs` also needs a build first. `probe.mjs`, `timers.mjs` and `fetch.mjs` need `playwright-core` installed and the path to a Chromium executable as their argument.
 
 ## Further reading
 
@@ -387,6 +387,7 @@ To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs`, `
 - [Decisions](docs/architecture/DECISIONS.md): choices, alternatives and trade-offs
 - [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled
 - [Network requests](docs/architecture/FETCH.md): how requests and answers are controlled
+- [Shrinking](docs/architecture/SHRINKING.md): how a failure is made smaller
 - [Microfrontends](docs/architecture/MICROFRONTENDS.md): how several apps on one page are tested
 - [MVP](docs/architecture/MVP.md): the first milestone and its acceptance criteria
 

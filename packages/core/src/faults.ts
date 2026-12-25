@@ -81,7 +81,8 @@ export interface Decision extends Verdict {
 
 /**
  * Applies the rules in order. Each rule gets a stream of its own for each message, so adding
- * a rule, or drawing more in one, never changes what another rule decides.
+ * a rule, or drawing more in one, never changes what another rule decides. The same goes for
+ * leaving out what `allows` refuses, by `<rule index>:<policy kind>`.
  */
 export function decide<Rule extends Pick<FaultRule, 'policy' | 'window'>>(
   rules: readonly Rule[],
@@ -89,6 +90,7 @@ export function decide<Rule extends Pick<FaultRule, 'policy' | 'window'>>(
   lane: string,
   context: FaultContext,
   matches: (rule: Rule) => boolean,
+  allows: (label: string) => boolean = () => true,
 ): Decision {
   let verdict = DELIVER_NOW;
   let lostAfterMs = 0;
@@ -98,7 +100,10 @@ export function decide<Rule extends Pick<FaultRule, 'policy' | 'window'>>(
     const rng = createRng(seed, `fault/${i}/${lane}/${context.index}`);
     const next = rule.policy.apply(verdict, context, rng);
     for (const { delayMs } of next.deliveries) requireDelay(`${rule.policy.kind} delay`, delayMs);
-    if (stableStringify(next) !== stableStringify(verdict)) by.push(`${i}:${rule.policy.kind}`);
+    if (stableStringify(next) === stableStringify(verdict)) return;
+    const label = `${i}:${rule.policy.kind}`;
+    if (!allows(label)) return;
+    by.push(label);
     if (next.deliveries.length === 0) lostAfterMs = verdict.deliveries[0]?.delayMs ?? lostAfterMs;
     verdict = next;
   });

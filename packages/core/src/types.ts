@@ -48,6 +48,12 @@ export interface FaultPolicy {
   apply(current: Verdict, context: FaultContext, rng: Rng): Verdict;
 }
 
+/**
+ * One change that one rule made to one message or request, such as `messages/1:drop/a>b/ep1/0`
+ * or `network/1:drop/a/response/0`: the rule, the link, and the position on that link.
+ */
+export type FaultId = string;
+
 export interface FaultRule {
   readonly policy: FaultPolicy;
   /** Omitted fields match everything. */
@@ -160,6 +166,16 @@ export interface Invariant {
   check(history: History): string | null;
 }
 
+export interface Only {
+  /** Replaces the workload. */
+  readonly operations: readonly PlannedOp[];
+  /**
+   * The only faults that may happen, named as in `RunResult.faults`. The rules must stay as they
+   * were, because they decide what a fault does.
+   */
+  readonly faults: readonly FaultId[];
+}
+
 export interface Experiment {
   readonly name: string;
   readonly seed: number;
@@ -176,6 +192,8 @@ export interface Experiment {
     readonly faults: readonly NetworkRule[];
   };
   readonly settle?: { readonly op: string; readonly rounds: number };
+  /** Repeats a small part of a run, usually one that `shrinkExperiment` found. */
+  readonly only?: Only;
   /** How long timers keep firing, since an app that polls never finishes by itself. */
   readonly timers?: {
     /** Virtual time after the last planned operation, with faults active. Default 5,000. */
@@ -215,6 +233,15 @@ export interface UnheardEvent {
   readonly nextListener: { readonly node: NodeId; readonly atMs: number } | null;
 }
 
+export interface ShrunkFrom {
+  readonly operations: number;
+  readonly faults: number;
+  /** Runs it took. */
+  readonly runs: number;
+  /** Whether it stopped at `maxRuns`, so that a smaller run may exist. */
+  readonly stoppedEarly: boolean;
+}
+
 export interface RunResult {
   readonly verdict: RunVerdict;
   readonly violations: readonly Violation[];
@@ -224,6 +251,10 @@ export interface RunResult {
   readonly waitingTimers: readonly WaitingTimer[];
   /** Events between apps on one page that had no listener, in order. */
   readonly unheardEvents: readonly UnheardEvent[];
+  /** Every fault that happened, in order. */
+  readonly faults: readonly FaultId[];
+  /** Set by `shrinkExperiment`: what the run was before. */
+  readonly shrunkFrom?: ShrunkFrom;
   readonly trace: Trace;
 }
 

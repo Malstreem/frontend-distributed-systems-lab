@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page) and [FETCH.md](FETCH.md) (network requests, in progress).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page), [FETCH.md](FETCH.md) (network requests) and [SHRINKING.md](SHRINKING.md) (smaller failures, in progress).
 
 ## 1. Summary
 
@@ -275,7 +275,8 @@ test('counter converges after message loss', async ({ fds }) => {
 ## 11. Replay
 
 - **Seed replay (MVP).** Run the same experiment with the recorded seed, then compare traces. The result is *identical* or *diverged at event N*, showing both events.
-- **Decision replay (later).** Feed recorded verdicts back instead of drawing from the RNG. It survives RNG and policy changes, and is the basis for shrinking a failure to its minimal set of faults. The MVP trace already records what this needs.
+- **Partial replay.** Run with the same seed, but only with listed operations and faults. This is how a failure is shrunk, see [SHRINKING.md](SHRINKING.md).
+- **Decision replay (later, if needed).** Feed recorded verdicts back instead of drawing from the RNG. It survives RNG and policy changes. The trace already records what this needs.
 
 A trace is not self-contained: `workload`, `operations` and `invariants` are code. Replay needs the same test source. The expanded plan and fault parameters are part of the first event, so a changed configuration shows up as a divergence at event 0.
 
@@ -309,7 +310,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 |---|---|---|
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
-| `BroadcastChannel` shim | 3. Network requests (done), then decision replay and shrinking | Inspector, CLI, React helpers |
+| `BroadcastChannel` shim | 3. Network requests (done), then shrinking (in progress) | Inspector, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions

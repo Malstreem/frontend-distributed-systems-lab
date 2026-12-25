@@ -1,10 +1,11 @@
 import { stableStringify } from './json.js';
 import type { Json } from './protocol.js';
 import type { TraceComparison } from './trace.js';
-import type { RunResult, TraceEvent } from './types.js';
+import type { FaultId, PlannedOp, RunResult, TraceEvent } from './types.js';
 
 const CONTEXT_EVENTS = 8;
 const UNHEARD_EVENTS = 3;
+const LISTED_ITEMS = 10;
 /** Left out of the events that led up to a problem. */
 const ROUTINE: readonly TraceEvent['type'][] = [
   'phase.entered',
@@ -17,9 +18,10 @@ const ROUTINE: readonly TraceEvent['type'][] = [
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
 export function formatReport(
-  { verdict, violations, problems, waitingTimers, unheardEvents, trace }: RunResult,
+  result: RunResult,
   options: { readonly traceFile?: string } = {},
 ): string {
+  const { verdict, violations, problems, waitingTimers, unheardEvents, trace } = result;
   const { experiment, seed, config } = trace.header;
   const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
   const nodes = (config as { nodes?: readonly string[] } | null)?.nodes ?? [];
@@ -33,6 +35,7 @@ export function formatReport(
       (fired > 0 ? `, ${fired} timers fired` : '') +
       (requests > 0 ? `, ${requests} requests (${lost} lost)` : ''),
   ];
+  lines.push(...describePart(result));
   for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
   if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
 
@@ -72,6 +75,42 @@ export function formatReport(
   }
   lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
   return lines.join('\n');
+}
+
+/** What is left of a run that was made smaller, or that only repeats a part of one. */
+function describePart({ trace, faults, shrunkFrom }: RunResult): string[] {
+  const config = trace.header.config as unknown as {
+    readonly plan: readonly PlannedOp[];
+    readonly only?: { readonly faults: readonly FaultId[] };
+  } | null;
+  // A run with a broken configuration has none.
+  if (!config) return [];
+  const { plan, only } = config;
+  const lines: string[] = [];
+  if (shrunkFrom) {
+    const { operations, faults: before, runs, stoppedEarly } = shrunkFrom;
+    lines.push(
+      `  Shrunk in ${runs} runs: operations ${operations} → ${plan.length}, ` +
+        `faults ${before} → ${faults.length}.` +
+        (stoppedEarly ? ' It reached maxRuns, so a smaller one may exist.' : ''),
+    );
+  }
+  if (only) {
+    const list = (title: string, items: readonly string[]) => {
+      const shown = items.slice(0, LISTED_ITEMS);
+      const more = items.length > shown.length ? [`and ${items.length - shown.length} more`] : [];
+      lines.push(`  ${title} ${[...shown, ...more].join(', ') || 'none'}`);
+    };
+    const operations = plan.map(
+      ({ atMs, node, op, args }) =>
+        `${atMs}ms ${node} ${op}${args === undefined ? '' : ` ${stableStringify(args)}`}`,
+    );
+    list('Operations:', operations);
+    list('Faults:    ', faults);
+    const missing = only.faults.filter((id) => !faults.includes(id));
+    if (missing.length > 0) list('! Faults in only that never happened:', missing);
+  }
+  return lines.length > 0 ? ['', ...lines] : [];
 }
 
 /** Describes the outcome of `compareTraces` in one or a few lines. */
