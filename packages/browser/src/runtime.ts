@@ -9,6 +9,7 @@ import {
   type RuntimeConfig,
   type TimerId,
 } from '@fds/core/protocol';
+import { Apps } from './apps.js';
 import type { ChannelContext, Endpoint } from './channel.js';
 import { Timers } from './timers.js';
 
@@ -22,11 +23,13 @@ const MAX_TASKS = 1000;
 
 export class Runtime implements NodeRuntime, ChannelContext {
   readonly version = PROTOCOL_VERSION;
-  readonly node: string;
+  readonly apps: Apps;
   readonly runId: string;
   readonly endpoints = new Map<EndpointId, Endpoint>();
   readonly timers = new Timers(this);
 
+  /** For error messages. */
+  readonly #name: string;
   readonly #arrivalTimeoutMs: number;
   readonly #setTimeout = window.setTimeout.bind(window);
   readonly #clearTimeout = window.clearTimeout.bind(window);
@@ -35,12 +38,14 @@ export class Runtime implements NodeRuntime, ChannelContext {
   /** Everything since the last reply. */
   #actions: NodeAction[] = [];
   #actionCount = 0;
+  readonly #lastIds = new Map<string, number>();
   readonly #unmanaged = new Set<string>();
   /** Open from installation, so what a page does while loading belongs to a step. */
   #step: number | null = BOOT_STEP;
 
-  constructor({ node, runId, arrivalTimeoutMs }: RuntimeConfig) {
-    this.node = node;
+  constructor({ apps, runId, arrivalTimeoutMs }: RuntimeConfig) {
+    this.apps = new Apps(apps);
+    this.#name = apps.map(({ node }) => node).join(', ');
     this.runId = runId;
     this.#arrivalTimeoutMs = arrivalTimeoutMs;
   }
@@ -49,19 +54,31 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   readonly act = (action: NodeAction): void => {
     this.#actionCount++;
-    const stray = this.#step === null;
-    this.#actions.push(stray ? { ...action, stray } : action);
+    const within = action.within ?? this.apps.context?.event;
+    this.#actions.push({
+      ...action,
+      ...(this.#step === null && { stray: true }),
+      ...(within !== undefined && { within }),
+    });
+  };
+
+  /** Numbers what each node creates, from 1. */
+  readonly nextId = (prefix: string): string => {
+    const id = (this.#lastIds.get(prefix) ?? 0) + 1;
+    this.#lastIds.set(prefix, id);
+    return `${prefix}${id}`;
   };
 
   /** Reported once per kind, since a worker may send any number of messages. */
-  readonly unmanaged = (what: string): void => {
+  readonly unmanaged = (what: string, node = this.apps.current()): void => {
     if (this.#unmanaged.has(what)) return;
     this.#unmanaged.add(what);
-    this.act({ type: 'unmanaged', node: this.node, what });
+    this.act({ type: 'unmanaged', node, what });
   };
 
-  error(message: string): void {
-    this.act({ type: 'error', node: this.node, message });
+  error(message: string, error: unknown): void {
+    const { node, event } = this.apps.origin(error);
+    this.act({ type: 'error', node, message, ...(event !== undefined && { within: event }) });
   }
 
   // ---- Commands ---------------------------------------------------------------------
@@ -74,7 +91,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   async endStep(step: number): Promise<NodeEffects> {
     if (this.#step !== step) {
-      throw new Error(`${this.node} is in step ${this.#step}, not ${step}. ${RELOADED}`);
+      throw new Error(`${this.#name} is in step ${this.#step}, not ${step}. ${RELOADED}`);
     }
     await this.#untilQuiet();
     this.#step = null;
@@ -117,7 +134,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   #requireNoStep(): void {
     if (this.#step === null) return;
-    throw new Error(`${this.node} is still in step ${this.#step}. ${RELOADED}`);
+    throw new Error(`${this.#name} is still in step ${this.#step}. ${RELOADED}`);
   }
 
   // ---- Waiting ----------------------------------------------------------------------

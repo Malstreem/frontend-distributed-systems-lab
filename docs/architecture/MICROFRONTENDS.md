@@ -1,6 +1,6 @@
 # Microfrontends on one page
 
-Status: **approved**. Step F1 of the [build order](#7-build-order) is implemented, so this works with in-memory nodes. Real pages still hold one node each.
+Status: **approved**. Steps F1 and F2 of the [build order](#7-build-order) are implemented. In-memory nodes can share a page, and a page can tell its apps apart, but experiments on real pages do not use that yet.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -29,7 +29,7 @@ From [`evidence/microfrontends/`](evidence/microfrontends/probe.mjs), on one Win
 | Can all files of an app be held? | No. In Module Federation neither app started, because they wait for each other's shared code | Hold only the app's own code |
 | Can we tell which app is acting? | Yes, from the call stack: in handlers, effects, timers, and after `await` and `fetch` | Apps need no changes |
 | Is an app's folder enough to recognise it? | No. The shared library came from the catalogue's folder, so a call by the cart was blamed on the catalogue. Matching only own code was right in all 9 cases, in production and development builds | The test names each app's own code |
-| When does the stack fail? | When a shared function is passed directly as a callback, as in `promise.then(send)`. No code of the app is on the stack | Report it as unknown, never guess |
+| When does the stack fail? | When a shared function is passed directly as a callback, as in `promise.then(send)`. No code of the app is on the stack | Never name an app without a reason, see §5 |
 | What does reading the stack cost? | About 0.002 ms | Affordable for every event |
 | How do we know that an app has started? | Its file had arrived and 10 quiet tasks had passed: enough in 20 of 20 runs | `ready` can stay optional |
 | Could events be delivered later, like messages between tabs? | The sender then no longer learns that a listener called `preventDefault()` | Correct apps would break, see §3 |
@@ -57,7 +57,7 @@ If a project's event bus really is asynchronous, holding its events could be add
 
 | Kind | First version |
 |---|---|
-| `CustomEvent` on `window` or `document` | Recorded, with sender and receivers |
+| Events sent with `dispatchEvent`, on `window`, an element or a bus built on `EventTarget` | Recorded, with sender and receivers |
 | `BroadcastChannel` between apps on the page | Controlled as between tabs, including faults |
 | A shared store, a shared emitter, direct calls | Not recorded. Load order is still controlled and each app's state is still checked, so bugs are found, but the report explains less |
 | `postMessage` to iframes | Not supported |
@@ -109,20 +109,22 @@ The state of an app that has not loaded yet is `null`, so invariants must expect
 - **Steps belong to a page, actions to an app.** While a listener of the cart runs, the catalogue's step is still open. The trace says who did what. One step at a time still holds.
 - **Listeners** are wrapped to learn who added them and when they run. Adding, removing, `once`, `signal` and `capture` must behave as in the browser, which parity tests check, as they do for timers.
 - **Timers, channels and errors** get their node from the call stack as well.
+- **The innermost app on the stack is the one acting**, possibly through shared code. The stack is read only up to the listener that is running, because what lies beyond it belongs to the sender.
+- **Without an app on the stack**, the owner of the running callback counts. A shared debounce function, for example, sets its next timer from its own callback, which still belongs to the app that called it.
 - **State.** After each step the engine reads the state of every app on the page, not only of the one that acted.
-- **Unknown sender.** With a `shell`, code that matches no app belongs to it, except when the stack contains only shared or built-in code. Then the sender is recorded as unknown and the run is `inconclusive`.
+- **No app found.** An app without `code`, such as the shell, owns whatever is left, which includes calls made by shared code alone. Give the shell a `code` as well to tell them apart: the node is then recorded as `unknown`. That does not make a run `inconclusive`, because only the name is missing. The order of events is still controlled.
 
 ### Contract changes
 
 | Where | Change |
 |---|---|
 | `NodeAction` | New: `event`, `event-received` (once for each listener) and `listen`. `within` names the event whose listener acted |
-| `RuntimeConfig` | `node` becomes a list of apps with their `code`. New `events` |
+| `RuntimeConfig` | `node` becomes `apps`, a list of nodes with their `code`. New `events` |
 | `NodeHost` | New `sharing(node)`: the nodes whose state a step may change. `start` learns whether the workload loads the node later |
 | `PageHostOptions` | New `apps` and `events`. `observe` also receives the node |
 | Trace | New events `event.sent`, `event.received`, `listener.added`. Loading needs none, since it is an operation |
 | `RunResult` | New `unheardEvents`, listed in the report. They do not change the verdict, because some events are optional |
-| `PROTOCOL_VERSION` | 3, once pages use the new contract (F2) |
+| `PROTOCOL_VERSION` | 3 |
 
 Experiments with one app per tab keep working unchanged, and the pinned trace hash must stay the same.
 
@@ -143,7 +145,7 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | F1. Core. **Done** | Nodes that share a page, `load`, the new trace events, unheard events in the report, all with in-memory nodes | Property tests hold with shared pages. Old experiments give the same traces |
-| F2. Browser | Finding the app from the call stack, recording events and listeners | Parity tests agree with native events. Attribution is right for every case in §2 |
+| F2. Browser. **Done** | Finding the app from the call stack, recording events and listeners | Parity tests agree with native events. Attribution is right for every case in §2 |
 | F3. Playwright | `apps`, `code`, holding and releasing scripts, `ready` | One seed gives the same trace in 20 of 20 runs on a Module Federation page |
 | F4. Example | A small shop built with Module Federation, in one broken and one correct version | The broken one fails and replays, and the correct one passes for every load order |
 

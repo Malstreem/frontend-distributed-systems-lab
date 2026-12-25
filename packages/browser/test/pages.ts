@@ -41,7 +41,7 @@ export async function openNode(
 ): Promise<Node> {
   const page = await context.newPage();
   const config = {
-    node,
+    apps: [{ node }],
     runId: 'test',
     arrivalTimeoutMs: 2000,
     startDateMs: START_DATE_MS,

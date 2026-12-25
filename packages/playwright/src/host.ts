@@ -118,7 +118,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       nodes.set(node, pageNode);
       page.setDefaultTimeout(timeoutMs);
       const config: RuntimeConfig = {
-        node,
+        apps: [{ node }],
         runId,
         arrivalTimeoutMs: timeoutMs,
         startDateMs: startDate.getTime(),

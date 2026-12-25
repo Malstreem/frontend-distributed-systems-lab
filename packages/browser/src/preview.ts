@@ -18,6 +18,8 @@ export function preview(value: unknown, depth = 0): Json {
       return Number.isFinite(value) ? value : String(value);
     case 'bigint':
       return `${value}n`;
+    case 'function':
+      return `function ${value.name}`;
     case 'object':
       break;
     default:
@@ -26,6 +28,8 @@ export function preview(value: unknown, depth = 0): Json {
   if (value === null) return null;
   if (value instanceof Date) return `Date(${value.getTime()})`;
   if (value instanceof Error) return String(value);
+  // Frameworks store properties with random names on elements.
+  if ('nodeType' in value && 'localName' in value) return `<${String(value.localName)}>`;
   if (value instanceof ArrayBuffer) return `ArrayBuffer(${value.byteLength})`;
   if (ArrayBuffer.isView(value)) return `${value.constructor.name}(${value.byteLength})`;
   if (depth === MAX_DEPTH) return '…';
