@@ -140,7 +140,7 @@ Experiments whose app sends no requests must give exactly the same traces as bef
 - **An operation cannot wait for an answer.** Clicking "Save" and then waiting for "Saved" in one operation times out, as it already does for timers. The same goes for `ready`. Let the operation click, and check the result with an invariant.
 - **Streams are not controlled.** An answer of type `text/event-stream` goes straight to the app, and is reported like a worker is. Any other body that never ends makes the run `errored`, naming the URL, unless it is listed in `uncontrolled`.
 - **Answers that arrive piece by piece arrive at once**, because the whole body is read first. Showing partial results is not tested.
-- **Not controlled:** WebSocket, `EventSource`, `sendBeacon`, synchronous `XMLHttpRequest`, and requests by workers, iframes, images and forms.
+- **Not controlled:** WebSocket, `EventSource`, `sendBeacon` (except [while a page closes](CRASHES.md#4-how-it-works)), synchronous `XMLHttpRequest`, and requests by workers, iframes, images and forms.
 - **`AbortSignal.timeout` follows virtual time**, like other timers.
 - **Promise callbacks run a little later than natively** between the events of one `XMLHttpRequest`: after `loadend`, not between `load` and `loadend`.
 - **Restarting an `XMLHttpRequest` in its own `readystatechange`, before it is done,** gives a clean second answer here. Chromium mixes in parts of the first one.

@@ -1,7 +1,7 @@
 import { replace } from './replace.js';
 
-/** Makes the page's clock show virtual time, counted from `startDateMs`. */
-export function installClock(nowMs: () => number, startDateMs: number): void {
+/** Makes the page's clock show virtual time. The page opened at `startMs`. */
+export function installClock(nowMs: () => number, startDateMs: number, startMs: number): void {
   const NativeDate = Date;
   const now = () => startDateMs + nowMs();
   const VirtualDate = new Proxy(NativeDate, {
@@ -14,10 +14,10 @@ export function installClock(nowMs: () => number, startDateMs: number): void {
   replace(NativeDate.prototype, 'constructor', VirtualDate);
   replace(window, 'Date', VirtualDate);
 
-  replace(Performance.prototype, 'now', nowMs);
+  replace(Performance.prototype, 'now', () => nowMs() - startMs);
   Object.defineProperty(Performance.prototype, 'timeOrigin', {
     configurable: true,
     enumerable: true,
-    get: () => startDateMs,
+    get: () => startDateMs + startMs,
   });
 }

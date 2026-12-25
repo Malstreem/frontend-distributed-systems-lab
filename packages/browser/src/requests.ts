@@ -1,5 +1,6 @@
 import type { NodeAction, NodeId, RequestId } from '@fds/core/protocol';
 import type { Apps } from './apps.js';
+import { installBeacon } from './leaving.js';
 import { replace } from './replace.js';
 
 export interface RequestContext {
@@ -34,6 +35,7 @@ export class Requests {
   readonly #uncontrolled: RegExp | undefined;
   readonly #open = new Map<RequestId, OpenRequest>();
   readonly #local = new Set<Promise<unknown>>();
+  #isLeaving = false;
 
   constructor(context: RequestContext, uncontrolled?: string) {
     this.#context = context;
@@ -44,13 +46,30 @@ export class Requests {
     return isRemote(url) && !this.#uncontrolled?.test(withoutQuery(url));
   }
 
+  /** From now on requests with `keepalive` go out at once, and no others do. */
+  startLeaving(): void {
+    this.#isLeaving = true;
+  }
+
+  get isLeaving(): boolean {
+    return this.#isLeaving;
+  }
+
   /** Reports a request that the application wants to send. */
-  add(method: string, url: string, exchange: Exchange): RequestId {
+  add(method: string, url: string, exchange: Exchange, keepalive = false): RequestId {
     const { apps, act, nextId } = this.#context;
     const node: NodeId = apps.current();
     const id = nextId(`${node}/r`);
-    this.#open.set(id, { ...exchange, node, name: `${method} ${withoutQuery(url)}` });
     act({ type: 'request', request: { id, node, method, url } });
+    if (this.#isLeaving && keepalive) {
+      const sending = exchange.send();
+      // The app is gone before it could hear the answer, or change its mind.
+      void this.addLocal(
+        sending.then(({ status }) => act({ type: 'request-handled', request: id, status })),
+      );
+      return id;
+    }
+    this.#open.set(id, { ...exchange, node, name: `${method} ${withoutQuery(url)}` });
     return id;
   }
 
@@ -102,7 +121,7 @@ export function installFetch(requests: Requests): void {
         // Fails with the browser's own message.
         return nativeFetch(...args);
       }
-      const { method, url, signal } = request;
+      const { method, url, signal, keepalive } = request;
       signal.throwIfAborted();
       if (!isRemote(url))
         return requests.addLocal(readAhead(nativeFetch(request)).then(markComplete));
@@ -110,7 +129,7 @@ export function installFetch(requests: Requests): void {
 
       return new Promise((resolve, reject) => {
         let answer: Response | undefined;
-        const id = requests.add(method, url, {
+        const exchange: Exchange = {
           async send() {
             try {
               answer = await nativeFetch(request);
@@ -125,7 +144,8 @@ export function installFetch(requests: Requests): void {
           },
           answer: () => resolve(answer!),
           fail: () => reject(new TypeError('Failed to fetch')),
-        });
+        };
+        const id = requests.add(method, url, exchange, keepalive);
         addEventListener.call(signal, 'abort', () => {
           requests.abort(id);
           reject(signal.reason);
@@ -135,6 +155,25 @@ export function installFetch(requests: Requests): void {
   };
   Object.defineProperty(fetch, 'length', { value: 1 });
   replace(window, 'fetch', fetch);
+}
+
+/** Beacons are controlled only while the page closes. Before that, the browser sends them. */
+export function installBeacons(requests: Requests): void {
+  const nativeFetch = window.fetch.bind(window);
+  const none = () => {};
+  installBeacon((request) => {
+    const { method, url } = request;
+    if (!requests.isLeaving || !requests.controls(url)) return false;
+    const send = async () => {
+      try {
+        return { status: (await readAhead(nativeFetch(request))).status };
+      } catch {
+        return { status: null };
+      }
+    };
+    requests.add(method, url, { send, answer: none, fail: none }, true);
+    return true;
+  });
 }
 
 /**

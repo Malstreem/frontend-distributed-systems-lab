@@ -2,7 +2,7 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 export type NodeId = string;
 export type EndpointId = string;
@@ -136,6 +136,13 @@ export interface RuntimeConfig {
   readonly arrivalTimeoutMs: number;
   /** What `Date` shows at virtual time 0, in milliseconds since 1970. */
   readonly startDateMs: number;
+  /** Virtual time at which the page opens. Default 0. */
+  readonly startMs?: number;
+  /**
+   * How many times the node has started, counting this one. From the second time on, its ids
+   * contain the number, such as `a/2.ep1` after `a/ep1`. Default 1.
+   */
+  readonly life?: number;
 }
 
 /**
@@ -170,6 +177,11 @@ export interface NodeRuntime {
   answer(step: number, request: RequestId, nowMs: number): Promise<NodeEffects>;
   /** Gives the app a network error instead, as a complete step. */
   fail(step: number, request: RequestId, nowMs: number): Promise<NodeEffects>;
+  /**
+   * Tells the app that its page is about to close or reload, as a complete step. Requests that
+   * outlive the page reach the server before this resolves. The page is of no use afterwards.
+   */
+  leave(step: number, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): void;
   /** Reports what happened since the last step. */
   takeActions(): NodeEffects;

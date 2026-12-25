@@ -1,6 +1,6 @@
 # Tabs that close, crash and come back
 
-Status: **approved**. Step C1 of the [build order](#6-build-order) is implemented, so the operations work with in-memory nodes. Real pages do not support them yet.
+Status: **approved**. Steps C1 and C2 of the [build order](#6-build-order) are implemented: the operations work with in-memory nodes, and a page can close as a controlled step. Playwright tests cannot use them yet.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §9 (browser protocol).
 
 ## 1. The problem
@@ -151,8 +151,8 @@ For the server, a `drop` rule under `network` with a window does the same today.
 |---|---|
 | Workload | New built-in operations `close`, `crash`, `reload`, `open`. An experiment that defines one of these names itself is refused |
 | `NodeHost` | New `leave(node, how, nowMs)`, which is one step. `start` also receives the virtual time, and which life of the tab this is |
-| `NodeRuntime` | New command for the closing step |
-| `RuntimeConfig` | The virtual time at the start, and the life of the tab |
+| `NodeRuntime` | New command `leave` for the closing step |
+| `RuntimeConfig` | New `startMs`, the virtual time at the start, and `life` of the tab |
 | `History` | `states` lacks closed tabs |
 | Trace | New events `node.closed`, with the way it happened, and `node.opened` |
 | `core` | New helper `isolate(node, window)` |
@@ -178,7 +178,7 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | C1. Core. **Done** | The four operations, `leave`, closed tabs in `states`, trace events, `isolate`, in-memory nodes | For many seeds: runs repeat, every message is accounted for, no timer or answer reaches a closed tab, and failures shrink. Old experiments give the same traces |
-| C2. Browser | The closing step, native events kept away, beacons, ids and clock of a later life | Parity tests agree with real tabs on the events and on what arrives |
+| C2. Browser. **Done** | The closing step, native events kept away, beacons, ids and clock of a later life | Parity tests agree with real tabs on the events and on what arrives |
 | C3. Playwright | Closing, crashing, reloading and opening real pages | An app on three tabs that go away and come back gives the same trace in 20 of 20 runs |
 | C4. Example | The order form remembers unfinished orders: one version sends them twice after a crash, one does not. README | The broken one fails, shrinks and replays, and the correct one passes |
 
