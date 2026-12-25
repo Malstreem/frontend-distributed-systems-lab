@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page), [FETCH.md](FETCH.md) (network requests) and [SHRINKING.md](SHRINKING.md) (smaller failures).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers), [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page), [FETCH.md](FETCH.md) (network requests), [SHRINKING.md](SHRINKING.md) (smaller failures) and [CRASHES.md](CRASHES.md) (tabs that go away and come back, in progress).
 
 ## 1. Summary
 
@@ -213,7 +213,7 @@ Rules:
 - `deliver` waits for the native message to arrive, with a wall-clock timeout. A timeout is `errored`, never `failed`: a slow machine must not look like an app bug.
 - A protocol version mismatch fails at boot.
 - Deliveries queued for a channel that has closed are recorded as `message.undeliverable`.
-- A page that closes, reloads or navigates during a run gives `errored`. Supporting this comes with node crash and restart (§13).
+- A page that closes, reloads or navigates during a run gives `errored`. The operations `close`, `crash`, `reload` and `open` will change this, see [CRASHES.md](CRASHES.md).
 
 ## 10. Contracts
 
@@ -311,7 +311,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Network requests (done), then shrinking (done) | Inspector, CLI, React helpers |
-| Playwright host and fixture | 4. Node crash, restart, partition | Other ways to join microfrontends, such as Vite federation |
+| Playwright host and fixture | 4. Node crash, restart, partition (in progress) | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions
 

@@ -383,7 +383,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md), [network requests](docs/architecture/FETCH.md) and [shrinking](docs/architecture/SHRINKING.md) are done.
 
-See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
+Next come [tabs that close, crash and come back](docs/architecture/CRASHES.md). In progress: it works for in-memory nodes, real pages do not support it yet. See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
 ## Repository layout
 
@@ -416,7 +416,7 @@ Packages use each other's build output, so run `pnpm build` again after changing
 
 On Windows, keep the checkout path short. In a very deep folder some tool files pass 260 characters, and the build fails with `spawn ... esbuild.exe ENOENT`. Tests can fail there too.
 
-To rerun the evidence scripts: `variants.mjs` needs only Node.js. `shrinking.mjs` also needs a build first. `probe.mjs`, `timers.mjs` and `fetch.mjs` need `playwright-core` installed and the path to a Chromium executable as their argument.
+To rerun the evidence scripts: `variants.mjs` needs only Node.js. `shrinking.mjs` and `restarts.mjs` also need a build first. `probe.mjs`, `timers.mjs`, `fetch.mjs` and `crashes.mjs` need `playwright-core` installed and the path to a Chromium executable as their argument.
 
 ## Further reading
 
@@ -425,6 +425,7 @@ To rerun the evidence scripts: `variants.mjs` needs only Node.js. `shrinking.mjs
 - [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled
 - [Network requests](docs/architecture/FETCH.md): how requests and answers are controlled
 - [Shrinking](docs/architecture/SHRINKING.md): how a failure is made smaller
+- [Tabs that go away](docs/architecture/CRASHES.md): closing, crashing, reloading and opening
 - [Microfrontends](docs/architecture/MICROFRONTENDS.md): how several apps on one page are tested
 - [MVP](docs/architecture/MVP.md): the first milestone and its acceptance criteria
 

@@ -72,10 +72,10 @@ describe('delivery', () => {
     const host = createMemoryHost((context) => ({
       ...inbox(context),
       ...(context.node === 'b' && {
-        ops: { open: () => void context.open('c', () => {}) },
+        ops: { listen: () => void context.open('c', () => {}) },
       }),
     }));
-    const plan = [send(0, 'x'), { atMs: 1, node: 'b', op: 'open' }];
+    const plan = [send(0, 'x'), { atMs: 1, node: 'b', op: 'listen' }];
     const faults = [{ policy: delay({ minMs: 5, maxMs: 5 }) }];
     const result = await runExperiment(experiment(plan, { faults }), host);
     expect(result.verdict).toBe('passed');
@@ -86,11 +86,11 @@ describe('delivery', () => {
     const host = createMemoryHost((context) => {
       const channel = context.open('c', () => {});
       return {
-        ops: { send: (args) => channel.post(args), close: () => channel.close() },
+        ops: { send: (args) => channel.post(args), leave: () => channel.close() },
         observe: () => null,
       };
     });
-    const plan = [send(0, 'x'), { atMs: 1, node: 'b', op: 'close' }];
+    const plan = [send(0, 'x'), { atMs: 1, node: 'b', op: 'leave' }];
     const faults = [{ policy: delay({ minMs: 5, maxMs: 5 }) }];
     const result = await runExperiment(experiment(plan, { faults }), host);
     expect(events(result, 'message.undeliverable')).toHaveLength(1);

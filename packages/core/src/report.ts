@@ -155,6 +155,8 @@ function describe(event: TraceEvent): string {
   const rules = field(event, 'by') as readonly string[] | undefined;
   const because = rules?.length ? ` by ${rules.join(', ')}` : '';
   switch (event.type) {
+    case 'node.closed':
+      return String(field(event, 'how'));
     case 'op.invoked':
       return String(field(event, 'op'));
     case 'message.sent':
