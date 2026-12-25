@@ -1,4 +1,5 @@
 import type { EndpointId, MessageId, NodeAction, NodeId } from '@fds/core/protocol';
+import type { Apps } from './apps.js';
 import { preview } from './preview.js';
 
 /** What actually travels over the native channel. */
@@ -8,11 +9,12 @@ type Envelope =
   | { readonly kind: 'ping'; readonly endpoint: EndpointId };
 
 export interface ChannelContext {
-  readonly node: NodeId;
+  readonly apps: Apps;
   readonly runId: string;
   readonly endpoints: Map<EndpointId, Endpoint>;
   act(action: NodeAction): void;
-  unmanaged(what: string): void;
+  nextId(prefix: string): string;
+  unmanaged(what: string, node: NodeId): void;
 }
 
 /** One open channel object. Holds what it receives until told to dispatch it. */
@@ -30,6 +32,7 @@ export class Endpoint {
   constructor(
     Native: typeof BroadcastChannel,
     readonly id: EndpointId,
+    readonly node: NodeId,
     readonly name: string,
     readonly dispatch: (payload: unknown) => void,
     { runId, unmanaged }: ChannelContext,
@@ -40,7 +43,7 @@ export class Endpoint {
     this.#native = new Native(wireName);
     this.#native.onmessage = ({ data }: MessageEvent<Envelope>) => this.#receive(data);
     this.#foreign = new Native(name);
-    this.#foreign.onmessage = () => unmanaged(`a sender on channel "${name}"`);
+    this.#foreign.onmessage = () => unmanaged(`a sender on channel "${name}"`, node);
 
     const ping: Envelope = { kind: 'ping', endpoint: id };
     const pinger = new Native(wireName);
@@ -94,9 +97,9 @@ export function createChannelClass(
   Native: typeof BroadcastChannel,
   context: ChannelContext,
 ): typeof BroadcastChannel {
-  const { node, endpoints, act } = context;
-  let opened = 0;
-  let sent = 0;
+  const { apps, endpoints, act, nextId } = context;
+  // The page may record events later, but these are messages.
+  const { dispatchEvent } = EventTarget.prototype;
 
   type Handler = ((this: BroadcastChannel, event: MessageEvent) => unknown) | null;
 
@@ -112,14 +115,15 @@ export function createChannelClass(
         );
       }
       const name = `${args[0]}`;
-      const id = `${node}/ep${++opened}`;
+      const node = apps.current();
+      const id = nextId(`${node}/ep`);
       const dispatch = (data: unknown) => {
         const event = new MessageEvent('message', { data, origin: location.origin });
         // The constructor turns undefined into null, but a native message keeps it.
         if (data === undefined) Object.defineProperty(event, 'data', { value: undefined });
-        this.dispatchEvent(event);
+        apps.run({ node }, () => dispatchEvent.call(this, event));
       };
-      this.#endpoint = new Endpoint(Native, id, name, dispatch, context);
+      this.#endpoint = new Endpoint(Native, id, node, name, dispatch, context);
       endpoints.set(id, this.#endpoint);
       act({ type: 'open', endpoint: { id, node, channel: name } });
     }
@@ -134,16 +138,15 @@ export function createChannelClass(
           "Failed to execute 'postMessage' on 'BroadcastChannel': 1 argument required, but only 0 present.",
         );
       }
-      const { id, name } = this.#endpoint;
+      const { id, node, name } = this.#endpoint;
       if (!endpoints.has(id)) {
         throw new DOMException(
           "Failed to execute 'postMessage' on 'BroadcastChannel': Channel is closed",
           'InvalidStateError',
         );
       }
-      const msgId = `${node}:${sent + 1}`;
+      const msgId = nextId(`${node}:`);
       this.#endpoint.send(msgId, args[0]);
-      sent++;
       const send = { msgId, from: id, channel: name, preview: preview(args[0]) };
       act({ type: 'send', send });
     }

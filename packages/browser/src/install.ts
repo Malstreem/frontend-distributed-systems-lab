@@ -1,6 +1,7 @@
 import { RUNTIME_GLOBAL, type NodeRuntime, type RuntimeConfig } from '@fds/core/protocol';
 import { createChannelClass } from './channel.js';
 import { installClock } from './clock.js';
+import { installEvents } from './events.js';
 import { replace } from './replace.js';
 import { Runtime } from './runtime.js';
 import { installTimers } from './timers.js';
@@ -18,18 +19,20 @@ export function install(config: RuntimeConfig): NodeRuntime {
 
   const NativeChannel = window.BroadcastChannel;
   replace(window, 'BroadcastChannel', createChannelClass(NativeChannel, runtime));
-  reportConstruction(window, 'Worker', 'a Worker', runtime.unmanaged);
-  reportConstruction(window, 'SharedWorker', 'a SharedWorker', runtime.unmanaged);
+  reportConstruction(window, 'Worker', 'a Worker', (what) => runtime.unmanaged(what));
+  reportConstruction(window, 'SharedWorker', 'a SharedWorker', (what) => runtime.unmanaged(what));
   installTimers(runtime.timers);
   installClock(() => runtime.timers.clockMs, config.startDateMs);
 
   window.addEventListener('error', ({ error, message }) =>
     // Failed resource loads also fire `error`, but do not reach window without capture.
-    runtime.error(error ? String(error) : message),
+    runtime.error(error ? String(error) : message, error),
   );
   window.addEventListener('unhandledrejection', ({ reason }) =>
-    runtime.error(`Unhandled rejection: ${String(reason)}`),
+    runtime.error(`Unhandled rejection: ${String(reason)}`, reason),
   );
+  // Last, so that nothing of our own is recorded.
+  if (config.events !== undefined) installEvents(new RegExp(config.events), runtime);
   return runtime;
 }
 

@@ -2,7 +2,7 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type NodeId = string;
 export type EndpointId = string;
@@ -81,8 +81,20 @@ export const RUNTIME_GLOBAL = '__fds';
 /** Id of the step that is open from the moment the runtime is installed. */
 export const BOOT_STEP = 0;
 
-export interface RuntimeConfig {
+export interface AppConfig {
   readonly node: NodeId;
+  /**
+   * Source of a regular expression for the URLs, without query, of scripts that hold only this
+   * app's code. One app can go without: it owns all code that belongs to no other app.
+   */
+  readonly code?: string;
+}
+
+export interface RuntimeConfig {
+  /** The apps on this page, each a node of its own. */
+  readonly apps: readonly AppConfig[];
+  /** Source of a regular expression for the types of the events to record. Default: none. */
+  readonly events?: string;
   /** Separates experiments that share a browser context. */
   readonly runId: string;
   /** How long a message may take to arrive natively before the run is abandoned. */

@@ -1,4 +1,5 @@
 import type { NodeAction, NodeId, TimerId } from '@fds/core/protocol';
+import type { Apps } from './apps.js';
 import { replace } from './replace.js';
 
 const FRAME_MS = 16;
@@ -11,6 +12,7 @@ type Kind = 'timeout' | 'frame' | 'idle';
 
 interface Timer {
   readonly id: TimerId;
+  readonly node: NodeId;
   /** What the application got back. An interval keeps its handle, but not its id. */
   readonly handle: number;
   readonly kind: Kind;
@@ -21,8 +23,9 @@ interface Timer {
 }
 
 interface TimerContext {
-  readonly node: NodeId;
+  readonly apps: Apps;
   readonly act: (action: NodeAction) => void;
+  readonly nextId: (prefix: string) => string;
 }
 
 /** Holds the page's timers and its clock. Neither moves unless the coordinator says so. */
@@ -32,7 +35,6 @@ export class Timers {
   readonly #context: TimerContext;
   readonly #waiting = new Map<TimerId, Timer>();
   readonly #handles = new Map<number, Timer>();
-  #lastId = 0;
   #lastHandle = 0;
   #nesting = 0;
   readonly #nextTask = new MessageChannel();
@@ -86,16 +88,16 @@ export class Timers {
     const timer = this.#waiting.get(id);
     // Cleared by a stray action the coordinator has not seen yet. The reply reports it.
     if (!timer) return;
-    const { kind, callback, handle, nesting, everyMs } = timer;
+    const { node, kind, callback, handle, nesting, everyMs } = timer;
     this.#remove(timer);
     // Lasts until the next task, so it covers microtasks. Requested before the callback runs,
     // because no task the callback starts may come first.
     this.#nesting = nesting;
     this.#nextTask.port2.postMessage(null);
     // Chromium schedules the next run before the callback, unlike the specification.
-    if (everyMs !== undefined) this.#set(kind, callback, everyMs, { everyMs, handle });
+    if (everyMs !== undefined) this.#set(kind, callback, everyMs, { node, everyMs, handle });
     try {
-      callback();
+      this.#context.apps.run({ node }, callback);
     } catch (error) {
       reportError(error);
     }
@@ -105,14 +107,18 @@ export class Timers {
     kind: Kind,
     callback: () => void,
     requestedMs: number,
-    { handle = ++this.#lastHandle, everyMs }: { handle?: number; everyMs?: number } = {},
+    {
+      node = this.#context.apps.current(),
+      handle = ++this.#lastHandle,
+      everyMs,
+    }: { node?: NodeId; handle?: number; everyMs?: number } = {},
   ): number {
-    const { node, act } = this.#context;
+    const { act, nextId } = this.#context;
     const nested = kind === 'timeout' && this.#nesting > MAX_FAST_NESTING;
     const delayMs = nested ? Math.max(requestedMs, NESTED_MIN_MS) : requestedMs;
-    const id = `${node}/t${++this.#lastId}`;
+    const id = nextId(`${node}/t`);
     const nesting = kind === 'timeout' ? this.#nesting + 1 : 0;
-    const timer: Timer = { id, handle, kind, callback, nesting, everyMs };
+    const timer: Timer = { id, node, handle, kind, callback, nesting, everyMs };
     this.#waiting.set(id, timer);
     this.#handles.set(handle, timer);
     act({ type: 'timer-set', timer: { id, node, delayMs } });
