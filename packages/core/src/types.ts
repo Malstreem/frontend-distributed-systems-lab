@@ -89,6 +89,23 @@ export interface TransportGuarantees {
   readonly noDuplicates: boolean;
 }
 
+/** `crash`: the app is not told. `reload`: what belongs to the tab itself is kept. */
+export type Leaving = 'close' | 'crash' | 'reload';
+
+export interface StartOptions {
+  /**
+   * The workload has a `load` operation for this node. A host whose nodes share a page then waits
+   * for it before it loads the node's app. Other hosts ignore this.
+   */
+  readonly loadLater: boolean;
+  readonly nowMs: number;
+  /**
+   * How many times this node has started, from 1. Later lives need ids of their own, such as
+   * `a/2.ep1` after `a/ep1`.
+   */
+  readonly life: number;
+}
+
 /**
  * Runs the nodes. A rejected promise means the infrastructure broke, never that the
  * application misbehaved. Wall-clock timeouts are the host's job: core cannot wait.
@@ -99,11 +116,14 @@ export interface NodeHost {
   readonly guarantees: TransportGuarantees;
   /** Versions and similar facts, stored in the trace header. */
   readonly environment: Json;
+  /** Starts a node, or starts it again after `leave`. */
+  start(node: NodeId, options: StartOptions): Promise<NodeEffects>;
   /**
-   * With `loadLater`, the workload has a `load` operation for this node. A host whose nodes
-   * share a page then waits for it before it loads the node's app. Other hosts ignore this.
+   * Takes a tab away as a complete step, and returns what the app did when it was told. After a
+   * `reload`, `start` follows at once. Requests that outlive the tab reach the server before
+   * this resolves, and the reply contains `request-handled` for them.
    */
-  start(node: NodeId, options: { readonly loadLater: boolean }): Promise<NodeEffects>;
+  leave(node: NodeId, how: Leaving, nowMs: number): Promise<NodeEffects>;
   /** The nodes on the same page, including this one. A step can change the state of each. */
   sharing(node: NodeId): readonly NodeId[];
   invoke(
@@ -143,6 +163,10 @@ export interface NodeHost {
 export interface PlannedOp {
   readonly atMs: number;
   readonly node: NodeId;
+  /**
+   * An operation of the app, or one that every tab has: `close`, `crash`, `reload` or `open`. A
+   * tab whose first of these is `open` starts closed.
+   */
   readonly op: string;
   readonly args?: Json;
 }
@@ -152,7 +176,7 @@ export interface OpRecord extends PlannedOp {
 }
 
 export interface History {
-  /** Latest observed state of every node. A consistent snapshot. */
+  /** Latest observed state of every node, without closed tabs. A consistent snapshot. */
   readonly states: ReadonlyMap<NodeId, Json>;
   readonly ops: readonly OpRecord[];
   readonly events: readonly TraceEvent[];
@@ -266,6 +290,8 @@ export type TraceEventType =
   | 'experiment.completed'
   | 'node.registered'
   | 'node.stopped'
+  | 'node.closed'
+  | 'node.opened'
   | 'node.error'
   | 'node.unmanaged'
   | 'endpoint.opened'

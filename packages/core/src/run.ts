@@ -11,6 +11,7 @@ import {
   type NodeAction,
   type NodeEffects,
   type NodeId,
+  type OpOutcome,
   type RequestId,
   type RequestRecord,
   type SendRecord,
@@ -18,6 +19,7 @@ import {
 } from './protocol.js';
 import { EventQueue } from './queue.js';
 import { createRng } from './rng.js';
+import { isTabOperation, type TabOperation } from './tabs.js';
 import { fingerprint, Recorder } from './trace.js';
 import type {
   Experiment,
@@ -120,7 +122,12 @@ class Run {
   /** Dropped messages the host is still holding. */
   readonly #discards: { readonly msgId: MessageId; readonly to: EndpointId }[] = [];
 
-  readonly #started: NodeId[] = [];
+  /** Running nodes, in the order they started. */
+  readonly #started = new Set<NodeId>();
+  /** How many times each node has started. */
+  readonly #lives = new Map<NodeId, number>();
+  /** The tab that is being told that it goes away. */
+  #leaving: NodeId | undefined;
   readonly #states = new Map<NodeId, Json>();
   readonly #ops: OpRecord[] = [];
   readonly #history: History;
@@ -188,11 +195,13 @@ class Run {
     const { nodes, settle, timers } = this.#experiment;
 
     this.#enter('booting');
+    const inOrder = [...plan].sort((a, b) => a.atMs - b.atMs);
     for (const node of nodes) {
-      this.#started.push(node);
+      const first = inOrder.find((op) => op.node === node && isTabOperation(op.op));
+      if (first?.op === 'open') continue;
       const cause = this.#record('node.registered', null, { node });
       const loadLater = plan.some((op) => op.node === node && op.op === LOAD);
-      this.#apply(await this.#host.start(node, { loadLater }), cause);
+      await this.#start(node, loadLater, cause);
       await this.#observePage(node, cause);
       await this.#flushDiscards();
     }
@@ -209,6 +218,7 @@ class Run {
       this.#faultsActive = false;
       for (let round = 0; completed && round < (settle?.rounds ?? 0); round++) {
         for (const node of nodes) {
+          if (!this.#started.has(node)) continue;
           const op = { atMs: this.#nowMs, node, op: settle!.op };
           this.#queue.push(op.atMs, { type: 'op', op });
         }
@@ -287,11 +297,62 @@ class Run {
     const { node, op: name, args = null } = op;
     this.#steps++;
     const cause = this.#record('op.invoked', { op: name, args }, { node });
-    const { outcome, effects } = await this.#host.invoke(node, name, args, this.#nowMs);
-    this.#apply(effects, cause);
+    const outcome = await this.#perform(node, name, args, cause);
     this.#ops.push({ ...op, atMs: this.#nowMs, outcome });
     this.#record('op.completed', { op: name, outcome }, { node, cause });
     await this.#observePage(node, cause);
+  }
+
+  async #perform(node: NodeId, name: string, args: Json, cause: number): Promise<OpOutcome> {
+    if (isTabOperation(name)) return this.#changeTab(node, name, cause);
+    if (!this.#started.has(node)) return { status: 'failed', reason: `${node} is closed` };
+    const { outcome, effects } = await this.#host.invoke(node, name, args, this.#nowMs);
+    this.#apply(effects, cause);
+    return outcome;
+  }
+
+  async #changeTab(node: NodeId, how: TabOperation, cause: number): Promise<OpOutcome> {
+    if (this.#host.sharing(node).some((other) => other !== node)) {
+      throw new Error(`${node} shares its page, so the operation ${how} is not supported`);
+    }
+    const isOpen = this.#started.has(node);
+    if (isOpen === (how === 'open')) {
+      return { status: 'failed', reason: `${node} is ${isOpen ? 'already open' : 'closed'}` };
+    }
+    if (how !== 'open') {
+      this.#leaving = node;
+      this.#apply(await this.#host.leave(node, how, this.#nowMs), cause);
+      this.#leaving = undefined;
+      this.#forget(node);
+      this.#record('node.closed', { how }, { node, cause });
+    }
+    if (how === 'open' || how === 'reload') {
+      await this.#start(node, false, this.#record('node.opened', null, { node, cause }));
+    }
+    return { status: 'ok' };
+  }
+
+  async #start(node: NodeId, loadLater: boolean, cause: number): Promise<void> {
+    const life = (this.#lives.get(node) ?? 0) + 1;
+    this.#lives.set(node, life);
+    // Before it has started, because a node that fails to start must be stopped too.
+    this.#started.add(node);
+    this.#apply(await this.#host.start(node, { loadLater, nowMs: this.#nowMs, life }), cause);
+  }
+
+  /** Drops all that ends with a tab. What it has sent is still on its way. */
+  #forget(node: NodeId): void {
+    this.#started.delete(node);
+    this.#states.delete(node);
+    for (const { id, node: owner } of [...this.#endpoints.values()]) {
+      if (owner === node) this.#endpoints.delete(id);
+    }
+    for (const { timer, node: owner } of [...this.#timers.values()]) {
+      if (owner === node) this.#timers.delete(timer);
+    }
+    for (const { id, node: owner } of [...this.#requests.values()]) {
+      if (owner === node) this.#requests.delete(id);
+    }
   }
 
   async #deliver({ msgId, to, scheduled }: Extract<Step, { type: 'delivery' }>): Promise<void> {
@@ -435,7 +496,9 @@ class Run {
         this.#requestIds.add(id);
         this.#requests.set(id, request);
         const data = { ...describeRequest(request), stray };
-        this.#schedule(request, 'request', this.#record('request.sent', data, origin(node)));
+        const sent = this.#record('request.sent', data, origin(node));
+        // The host decides which requests outlive their tab, and nobody hears the answer.
+        if (this.#leaving !== node) this.#schedule(request, 'request', sent);
         return node;
       }
       case 'request-handled': {
@@ -446,7 +509,7 @@ class Run {
         request.status = action.status;
         const data = { ...describeRequest(request), status: action.status };
         const handled = this.#record('request.handled', data, origin(request.node));
-        this.#schedule(request, 'response', handled);
+        if (this.#leaving !== request.node) this.#schedule(request, 'response', handled);
         return request.node;
       }
       case 'request-abort': {
@@ -586,7 +649,7 @@ class Run {
     const effects = await this.#host.quiet();
     this.#apply(effects);
     await this.#flushDiscards();
-    for (const node of this.#experiment.nodes) {
+    for (const node of this.#started) {
       if (await this.#observe(node)) {
         this.#loseControl(`${node} changed state outside a controlled step`, 'stray');
       }
@@ -603,7 +666,7 @@ class Run {
   /** Reads the state of every node that a step on this node can have changed. */
   async #observePage(node: NodeId, cause: number): Promise<void> {
     for (const other of this.#host.sharing(node)) {
-      if (this.#started.includes(other)) await this.#observe(other, cause);
+      if (this.#started.has(other)) await this.#observe(other, cause);
     }
   }
 

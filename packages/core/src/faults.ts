@@ -1,5 +1,6 @@
 import { stableStringify } from './json.js';
 import { createRng } from './rng.js';
+import type { NodeId } from './protocol.js';
 import type { FaultContext, FaultPolicy, FaultRule, Link, Verdict } from './types.js';
 
 export const DELIVER_NOW: Verdict = { deliveries: [{ delayMs: 0 }], mayOvertake: false };
@@ -70,6 +71,15 @@ export function reorder(params: {
       return { deliveries: postpone(current, rng.int(0, maxDelayMs)), mayOvertake: true };
     },
   };
+}
+
+/** Cuts a node off: during the window, nothing it sends arrives, and nothing reaches it. */
+export function isolate(node: NodeId, window?: FaultRule['window']): readonly FaultRule[] {
+  return [{ from: node }, { to: node }].map((match) => ({
+    policy: drop({ probability: 1 }),
+    match,
+    ...(window && { window }),
+  }));
 }
 
 export interface Decision extends Verdict {

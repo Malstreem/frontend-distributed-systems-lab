@@ -239,11 +239,22 @@ test('records failed and timed-out operations without blaming the infrastructure
   ]);
 });
 
+test('refuses an operation with the name of a built-in one', async ({ fds }) => {
+  const operations = { open: async () => {} };
+  await expect(fds.run(experiment(app(''), { operations }))).rejects.toThrow(/open is built in/);
+});
+
 test.describe('broken infrastructure is an error, not a failure', () => {
   const failing = { name: 'never evaluated', when: 'final', check: () => 'bad' } as const;
   const cases: [string, string, Partial<PageExperiment>, RegExp][] = [
     ['a missing page', '', { url: '/missing' }, /status 404/],
     ['an unknown operation', app(''), { operations: {} }, /Unknown operation: go/],
+    [
+      'a crash, for now',
+      app(''),
+      { workload: () => [{ atMs: 0, node: 'a', op: 'crash' }] },
+      /crash is not supported on real pages yet/,
+    ],
     ['a page that closes', app(''), { operations: { go: (p) => p.close() } }, /closed/],
     ['a page that reloads', app(''), { operations: { go: (p) => p.reload() } }, /reload/],
     [

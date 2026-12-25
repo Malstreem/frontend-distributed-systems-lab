@@ -1,5 +1,6 @@
 import {
   patternSource,
+  requireNoTabOperations,
   type EndpointId,
   type Json,
   type NodeEffects,
@@ -111,6 +112,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
   const appConfigs = apps && describeApps(apps);
   if (apps && ready) throw new Error('With apps, give each app its own ready');
   if (apps && LOAD in operations) throw new Error('With apps, the operation load is built in');
+  requireNoTabOperations(Object.keys(operations));
   const startDate = new Date(options.startDate ?? DEFAULT_START_DATE);
   if (Number.isNaN(startDate.getTime())) {
     throw new RangeError(`startDate is not a date: ${String(options.startDate)}`);
@@ -244,7 +246,8 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       startDate: startDate.toISOString(),
     },
 
-    async start(node, { loadLater }) {
+    async start(node, { loadLater, nowMs }) {
+      if (nowMs > 0) throw new Error('The operation open is not supported on real pages yet');
       if (!appConfigs) {
         const opened = await open(node, [{ node }]);
         if (ready) await limit(ready(opened.page), `ready() for ${node}`);
@@ -266,6 +269,10 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       if (!comesWithPage && !loadLater) return load(opened, node, BOOT_STEP);
       await finish(opened);
       return command(opened, 'endStep', BOOT_STEP);
+    },
+
+    async leave(_node, how) {
+      throw new Error(`The operation ${how} is not supported on real pages yet`);
     },
 
     sharing: (node) => (apps ? Object.keys(apps) : [node]),
