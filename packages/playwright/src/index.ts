@@ -1,4 +1,10 @@
 export { expect } from '@playwright/test';
-export { test, type Fds, type PageExperiment, type PageRunResult } from './fixture.js';
+export {
+  test,
+  type Fds,
+  type PageExperiment,
+  type PageRunResult,
+  type PageShrunk,
+} from './fixture.js';
 export type { PageApp, PageApps } from './loader.js';
 export { createPageHost, type PageHostOptions } from './host.js';

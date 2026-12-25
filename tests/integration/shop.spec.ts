@@ -127,3 +127,12 @@ for (let first = 0; first < SEEDS; first += CHUNK) {
     expect([...verdicts].sort()).toEqual(['failed', 'passed']);
   });
 }
+
+test('shrinks a lost item to one click before the cart loads', async ({ fds }) => {
+  const experiment = shop('once', anyOrder);
+  const { smallest, only } = await fds.shrink(experiment);
+  expect(smallest.verdict).toBe('failed');
+  expect(only.operations.map(({ op }) => op).sort()).toEqual(['add', 'load']);
+  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+});

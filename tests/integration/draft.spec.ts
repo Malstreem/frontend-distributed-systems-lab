@@ -146,3 +146,13 @@ test.describe('merging lines', () => {
     expect(count(noTime, 'message.received')).toBe(0);
   });
 });
+
+test('shrinks a failure of the whole draft to two overlapping lines', async ({ fds }) => {
+  const experiment = draft('whole', 3, { faults: everyFault });
+  const { smallest, only } = await fds.shrink(experiment);
+  expect(smallest.verdict).toBe('failed');
+  expect(only.operations).toHaveLength(2);
+  expect(only.faults).toEqual([]);
+  const { comparison } = await fds.replay(experiment, smallest.traceFile);
+  expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+});

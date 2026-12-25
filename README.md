@@ -36,6 +36,7 @@ Today, nodes are real Chromium pages talking over the native `BroadcastChannel`,
 - **Faults**: `delay`, `drop`, `duplicate` and `reorder`, for all messages or only some.
 - **Invariants**: `converged()` and `noUncaughtErrors()`, or your own.
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
+- **Shrinking.** A failure with dozens of operations and faults becomes one with a few, which you can keep as a test.
 - **In-memory nodes**, for trying thousands of seeds without a browser.
 
 ## Getting started
@@ -272,6 +273,42 @@ console.log(formatComparison(comparison)); // from @fds/core
 
 This prints `Replay is identical.`, or the first event that differs. Replay needs a repeatable app: random values that reach a message or the observed state, such as a tab id from `crypto.randomUUID()`, make it diverge.
 
+### Shrinking a failure
+
+A failing run can contain dozens of operations and faults, and most of them have nothing to do with the bug. `fds.shrink` runs the experiment again and again with fewer of both, until nothing more can be left out:
+
+```ts
+const { smallest, only } = await fds.shrink(experiment);
+console.log(formatReport(smallest)); // from @fds/core
+```
+
+For the [order form](tests/integration/orders.spec.ts) that sends an order again after an error, this leaves two orders and one lost answer:
+
+```text
+FAILED  resend orders  seed=1
+  2 nodes, 2 operations, 0 deliveries, 0 drops, 0 duplications, 4 timers fired, 3 requests (1 lost)
+
+  Shrunk in 18 runs: operations 4 → 2, faults 15 → 1.
+  Operations: 219ms ann order "tea", 850ms ann order "bread"
+  Faults:     network/1:drop/ann/response/1
+
+  oneOrderPerClick: ann ordered bread once, the server has 2
+```
+
+To keep the failure as a test, put `only` into the experiment, or copy its operations and faults from the report. Then nothing else happens in the run, and it no longer depends on a lucky seed:
+
+```ts
+const result = await fds.run({ ...experiment, only });
+```
+
+- **The experiment must fail**, otherwise `fds.shrink` throws.
+- **Every run must start fresh.** If the test has a mock server, reset it in `prepareContext`.
+- **It takes 10 to 20 runs** for the examples, so 5 to 10 seconds. That time does not count towards the timeout of the test. `fds.shrink(experiment, { maxRuns: 50 })` limits the runs, the default is 100.
+- **Only the smallest run is saved** as a trace, and `fds.replay` works with it.
+- **Keep the seed and the fault rules** next to `only`, because they decide what each fault does. A fault is known by its position on a link, so a kept test can miss it after the app changes. The report then lists it as a fault that never happened.
+
+The result is small, but another combination could be smaller. [SHRINKING.md](docs/architecture/SHRINKING.md) explains the search and all limits.
+
 ## Try it without a browser
 
 After [installing and building](#1-install-and-build), save this as `packages/core/demo.mjs`:
@@ -344,7 +381,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done. Next comes **[shrinking](docs/architecture/SHRINKING.md)** a failure to a few operations and faults. In progress: it works for in-memory nodes, Playwright tests do not offer it yet.
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md), [network requests](docs/architecture/FETCH.md) and [shrinking](docs/architecture/SHRINKING.md) are done.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 

@@ -183,3 +183,15 @@ test.describe('replay', () => {
     expect(formatComparison(comparison)).toMatch(/^Replay diverged at event [1-9]\d*\./);
   });
 });
+
+for (const variant of ['absolute', 'delta'] as const) {
+  test(`shrinks a failure of the ${variant} counter`, async ({ fds }) => {
+    const experiment = counter(variant, 1, everyFault);
+    const { smallest, only } = await fds.shrink(experiment);
+    expect(smallest.verdict).toBe('failed');
+    expect(only.operations.length).toBeLessThanOrEqual(2);
+    expect(only.faults.length).toBeLessThanOrEqual(1);
+    const { comparison } = await fds.replay(experiment, smallest.traceFile);
+    expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+  });
+}
