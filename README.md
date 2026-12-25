@@ -140,10 +140,22 @@ The [integration suite](tests/integration/counter.spec.ts) has more examples. To
 | `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
 | `faults` | Rules applied to each message, in order. `match` limits a rule to a sender (`from`), receiver (`to`) or `channel`, and `window` to a period of virtual time |
 | `settle` | Once the workload is done, faults stop and this operation runs on every node, `rounds` times. It gives the app a fair chance to recover before `final` invariants are checked |
+| `timers` | How long timers keep firing: `runForMs` after the last operation (default 5,000) and `settleForMs` after settling (default 5,000), in virtual time |
+| `startDate` | What the pages' clock shows at the start. Default 1 January 2025, so that replays match |
 | `invariants` | Rules that must hold: `always` after every step, or `final` at the end |
 | `allowStrays` | Accept activity the framework could not control. Off by default |
 
 Less common options are documented in [types.ts](packages/core/src/types.ts) (`Experiment`) and [host.ts](packages/playwright/src/host.ts) (`PageHostOptions`).
+
+### Apps with timers
+
+Timers and the clock in each page run on virtual time, so debouncing and polling need no real waiting and replay exactly. Three things to know:
+
+- **An operation cannot wait for a timer**, because time stands still while it runs. Let it click, and check the result with an invariant.
+- **Timers stop at a limit**, since an app that polls never finishes. A retry after 30 seconds never fires with the default `timers`. The report lists timers that were still waiting, and so does `result.waitingTimers`.
+- **Avoid `page.waitForFunction`.** It relies on the page's own timers and can time out. Use locators such as `getByText('Saved').waitFor()`.
+
+[TIMERS.md](docs/architecture/TIMERS.md) explains the design and its limits.
 
 ### Reading the verdict
 
@@ -230,10 +242,10 @@ A counter that shares per-tab counts and resynchronises survives this. The [MVP 
 
 The browser version covers Chromium, pages in one browser context, and `BroadcastChannel` only. It does not control:
 
-- **Timers and network callbacks.** Messages sent from timers are detected and make a run `inconclusive` by default. So are messages sent from `fetch` callbacks, except when one happens to run during a step. Virtual timers are next on the roadmap.
+- **Network callbacks.** Messages sent from `fetch` callbacks are detected and make a run `inconclusive` by default, except when one happens to run during a step.
 - **Workers, iframes and shared storage.** Workers, and channels in iframes, are reported but not controlled. Races inside `localStorage` or IndexedDB are not explored.
 - **Reloads.** A page that navigates or reloads during a run ends it as `errored`.
-- **App-level randomness.** `Math.random` and `Date.now` are not replaced, but trace comparison shows when they change a run.
+- **App-level randomness.** `Math.random` and `crypto.randomUUID` are not replaced, but trace comparison shows when they change a run.
 
 The in-memory host tests logic, not browsers. It does not replace tests on real pages.
 
@@ -241,7 +253,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), is done. Next, in this order:
 
-1. **Virtual timers**, so apps that debounce or poll can be tested.
+1. **An example with timers**: a shared draft that saves after a pause.
 2. **Microfrontends** that share one page.
 3. **Shrinking** a failure to its smallest set of faults.
 
@@ -275,12 +287,13 @@ Packages use each other's build output, so run `pnpm build` again after changing
 
 On Windows, keep the checkout path short. In a very deep folder some tool files pass 260 characters, and the build fails with `spawn ... esbuild.exe ENOENT`. Tests can fail there too.
 
-To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs` needs `playwright-core` installed and the path to a Chromium executable as its argument.
+To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs` and `timers.mjs` need `playwright-core` installed and the path to a Chromium executable as their argument.
 
 ## Further reading
 
 - [Architecture](docs/architecture/ARCHITECTURE.md): how it works, contracts, open questions
 - [Decisions](docs/architecture/DECISIONS.md): choices, alternatives and trade-offs
+- [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled
 - [MVP](docs/architecture/MVP.md): the first milestone and its acceptance criteria
 
 ## Licence

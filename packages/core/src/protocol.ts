@@ -71,14 +71,8 @@ export interface RuntimeConfig {
   readonly runId: string;
   /** How long a message may take to arrive natively before the run is abandoned. */
   readonly arrivalTimeoutMs: number;
-  /**
-   * Puts timers and the clock under the coordinator's control. Omitted until the Playwright
-   * host can fire timers, see docs/architecture/TIMERS.md.
-   */
-  readonly virtualTime?: {
-    /** What `Date` shows at virtual time 0, in milliseconds since 1970. */
-    readonly startDateMs: number;
-  };
+  /** What `Date` shows at virtual time 0, in milliseconds since 1970. */
+  readonly startDateMs: number;
 }
 
 /**

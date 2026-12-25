@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const ORIGIN = 'http://fds.test';
+export const START_DATE_MS = Date.UTC(2025, 0, 1);
 const script = readFileSync(
   fileURLToPath(new URL('../dist/inject.global.js', import.meta.url)),
   'utf8',
@@ -39,7 +40,13 @@ export async function openNode(
   options: Partial<RuntimeConfig> = {},
 ): Promise<Node> {
   const page = await context.newPage();
-  const config = { node, runId: 'test', arrivalTimeoutMs: 2000, ...options };
+  const config = {
+    node,
+    runId: 'test',
+    arrivalTimeoutMs: 2000,
+    startDateMs: START_DATE_MS,
+    ...options,
+  };
   await page.addInitScript({
     content: `(() => { ${script}; __fdsRuntime.installInFrame(${JSON.stringify(config)}); })()`,
   });

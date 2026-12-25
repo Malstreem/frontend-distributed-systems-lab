@@ -51,7 +51,8 @@ export const test = base.extend<{ fds: Fds }>({
       const name = experiment.name.replace(/[^\w-]+/g, '-');
       const traceFile = testInfo.outputPath(`${++runs}-${name}-${experiment.seed}.jsonl`);
       await writeFile(traceFile, serializeTrace(result.trace));
-      if (result.verdict !== 'passed') {
+      // A pass says nothing about timers that never fired, so mention them.
+      if (result.verdict !== 'passed' || result.waitingTimers.length > 0) {
         const body = formatReport(result, { traceFile });
         await testInfo.attach(`${name} seed ${experiment.seed}`, { body });
       }

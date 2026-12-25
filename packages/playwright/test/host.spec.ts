@@ -1,5 +1,7 @@
 import {
+  delay,
   drop,
+  duplicate,
   formatComparison,
   parseTrace,
   runExperiment,
@@ -102,21 +104,96 @@ test('starts every run without storage from the last one', async ({ fds }) => {
   expect(second.trace.hash).toBe(first.trace.hash);
 });
 
+test.describe('timers on real pages', () => {
+  /** Tells the other tab how often it was clicked, but only after a pause of 300 ms. */
+  const debounced = app(
+    `clicks++; clearTimeout(timer); timer = setTimeout(() => channel.postMessage(clicks), 300);`,
+    `let clicks = 0, timer;`,
+  );
+
+  test('run a debounce once, after the last click', async ({ fds }) => {
+    const result = await fds.run(
+      experiment(debounced, { workload: () => [go(0), go(200), go(450)] }),
+    );
+    expect(result).toMatchObject({ verdict: 'passed', problems: [], waitingTimers: [] });
+    expect(events(result, 'timer.fired').map(({ atMs }) => atMs)).toEqual([750]);
+    expect(events(result, 'message.sent').map(({ data }) => data)).toMatchObject([{ preview: 3 }]);
+    expect(events(result, 'state.changed').at(-1)).toMatchObject({
+      node: 'b',
+      data: { state: '3' },
+    });
+  });
+
+  test('give the same trace every time, under faults', async ({ fds }) => {
+    const both = experiment(debounced, {
+      seed: 7,
+      workload: (rng) => ['a', 'b', 'a', 'b'].map((node) => go(rng.int(0, 600), node)),
+      faults: [
+        { policy: delay({ minMs: 0, maxMs: 400 }) },
+        { policy: duplicate({ probability: 0.5, gapMs: 100 }) },
+      ],
+    });
+    const recorded = await fds.run(both);
+    expect(events(recorded, 'timer.fired').length).toBeGreaterThan(1);
+    for (let i = 0; i < 4; i++) {
+      const { comparison } = await fds.replay(both, recorded.trace);
+      expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+    }
+  });
+
+  test('let a polling app finish, within the limits of the experiment', async ({ fds }) => {
+    const polling = app('', `setInterval(() => channel.postMessage('.'), 1000);`);
+    const result = await fds.run(
+      experiment(polling, {
+        nodes: ['a', 'b'],
+        workload: () => [],
+        timers: { runForMs: 3000, settleForMs: 1000 },
+      }),
+    );
+    expect(result).toMatchObject({ verdict: 'passed', problems: [] });
+    expect(events(result, 'timer.fired')).toHaveLength(8);
+    expect(events(result, 'state.changed').at(-1)).toMatchObject({ data: { state: '....' } });
+    expect(result.waitingTimers.map(({ node, dueMs }) => [node, dueMs])).toEqual([
+      ['a', 5000],
+      ['b', 5000],
+    ]);
+  });
+
+  test('mention timers that never fired, even if the run passed', async ({ fds }, testInfo) => {
+    const result = await fds.run(experiment(app(`setTimeout(() => {}, 60_000)`)));
+    expect(result.verdict).toBe('passed');
+    expect(testInfo.attachments.map(({ body }) => String(body))).toEqual([
+      expect.stringContaining('The next one was due at 60000ms on a.'),
+    ]);
+  });
+
+  test('show the time of the step, from a date that can be chosen', async ({ fds }) => {
+    const clock = app(
+      `const show = () => { output.textContent += new Date().toISOString().slice(0, -1) + ' '; };
+       show(); setTimeout(show, 250);`,
+    );
+    const shown = async (overrides: Partial<PageExperiment>) => {
+      const result = await fds.run(experiment(clock, { workload: () => [go(1500)], ...overrides }));
+      return events(result, 'state.changed').at(-1)!.data;
+    };
+    expect(await shown({})).toEqual({ state: '2025-01-01T00:00:01.500 2025-01-01T00:00:01.750 ' });
+    expect(await shown({ startDate: '2030-06-01T12:00:00Z' })).toEqual({
+      state: '2030-06-01T12:00:01.500 2030-06-01T12:00:01.750 ',
+    });
+    await expect(shown({ startDate: 'soon' })).rejects.toThrow(/startDate is not a date: soon/);
+  });
+});
+
 test.describe('uncontrolled activity makes a run inconclusive', () => {
   const cases: [string, string, string][] = [
     [
-      'a message sent from setTimeout',
-      app(`setTimeout(() => channel.postMessage('x'))`),
+      'a message sent after the step',
+      app(`AbortSignal.timeout(250).onabort = () => channel.postMessage('x')`),
       'a acted outside a controlled step (send)',
     ],
     [
-      'a message sent well after the step',
-      app(`setTimeout(() => channel.postMessage('x'), 30)`),
-      'a acted outside a controlled step (send)',
-    ],
-    [
-      'state changed by a timer',
-      app(`setTimeout(() => { output.textContent = 'late'; }, 250)`),
+      'state changed after the step',
+      app(`AbortSignal.timeout(250).onabort = () => { output.textContent = 'late'; }`),
       'a changed state outside a controlled step',
     ],
     [
@@ -174,6 +251,12 @@ test.describe('broken infrastructure is an error, not a failure', () => {
       app(`channel.postMessage('x')`, `channel.onmessage = () => { for (;;); };`),
       { timeoutMs: 500 },
       /deliver on .* did not finish/,
+    ],
+    [
+      'a page that waits for its clock to move',
+      app(`setTimeout(() => { const start = Date.now(); while (Date.now() === start); })`),
+      { timeoutMs: 500 },
+      /fire on .* did not finish/,
     ],
     ['state that is not JSON', app(''), { observe: async () => NaN }, /Not valid JSON/],
   ];

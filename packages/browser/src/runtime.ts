@@ -19,8 +19,6 @@ import { Timers } from './timers.js';
 const QUIET_TASKS = 10;
 /** A page still busy after this many tasks is reported instead of waited for. */
 const MAX_TASKS = 1000;
-/** Continuations of a timer callback, such as code after an `await`, still belong to it. */
-const TIMER_MICROTASKS = 50;
 
 export class Runtime implements NodeRuntime, ChannelContext {
   readonly version = PROTOCOL_VERSION;
@@ -40,7 +38,6 @@ export class Runtime implements NodeRuntime, ChannelContext {
   readonly #unmanaged = new Set<string>();
   /** Open from installation, so what a page does while loading belongs to a step. */
   #step: number | null = BOOT_STEP;
-  #timerCallbacks = 0;
 
   constructor({ node, runId, arrivalTimeoutMs }: RuntimeConfig) {
     this.node = node;
@@ -52,7 +49,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   readonly act = (action: NodeAction): void => {
     this.#actionCount++;
-    const stray = this.#step === null || this.#timerCallbacks > 0;
+    const stray = this.#step === null;
     this.#actions.push(stray ? { ...action, stray } : action);
   };
 
@@ -67,31 +64,12 @@ export class Runtime implements NodeRuntime, ChannelContext {
     this.act({ type: 'error', node: this.node, message });
   }
 
-  /** Marks everything a timer callback does as uncontrolled, even while a step is open. */
-  readonly timerCallback = <A extends unknown[], R>(callback: (...args: A) => R) => {
-    const { enterTimer } = this;
-    return function (this: unknown, ...args: A): R {
-      enterTimer();
-      return callback.apply(this, args);
-    };
-  };
-
-  readonly enterTimer = (): void => {
-    this.#timerCallbacks++;
-    // Microtasks all run before the next task, so this cannot affect unrelated code.
-    const leave = (remaining: number): void => {
-      if (remaining === 0) this.#timerCallbacks--;
-      else void Promise.resolve(remaining - 1).then(leave);
-    };
-    leave(TIMER_MICROTASKS);
-  };
-
   // ---- Commands ---------------------------------------------------------------------
 
   beginStep(step: number, nowMs: number): void {
     this.#requireNoStep();
     this.#step = step;
-    this.timers.nowMs = nowMs;
+    this.timers.startStep(nowMs);
   }
 
   async endStep(step: number): Promise<NodeEffects> {

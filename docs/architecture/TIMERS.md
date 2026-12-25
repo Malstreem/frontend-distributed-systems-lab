@@ -1,11 +1,11 @@
 # Virtual timers
 
-Status: **approved**. Steps T1 and T2 of the [build order](#7-build-order) are implemented. Timers work with in-memory nodes, and pages can control theirs, but experiments on real pages do not switch that on yet.
+Status: **approved**. Steps T1 to T3 of the [build order](#7-build-order) are implemented, so timers are controlled in memory and on real pages. An example app is still missing.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
 
-Apps use timers to debounce, poll, retry and animate. Today a timer fires whenever the browser likes, so anything it sends is a stray and the run ends `inconclusive`. Those apps cannot be tested.
+Apps use timers to debounce, poll, retry and animate. If a timer fires whenever the browser likes, anything it sends is a stray and the run ends `inconclusive`. Those apps could not be tested.
 
 **Goal:** a timer becomes one more event in the coordinator's queue, next to operations and deliveries. The same seed then gives the same run, and a 30-second retry costs no waiting.
 
@@ -21,6 +21,7 @@ From [`evidence/timers.mjs`](evidence/timers.mjs), on one Windows machine with h
 | What does firing one timer cost? | About 0.4 ms for the bare command | Affordable, like a delivery |
 | Can `Date.now` stay real? | No. A debounce that checks the clock, as lodash's does, re-armed itself 1,000 times without ever running | The clock must be virtual too |
 | Does React work with a frozen clock? | A small app rendered and updated, with no timers left waiting | No special case needed so far |
+| Does Vue? (tested while building T3) | No. It ignores an event if its handler was added in the same millisecond, so a click right after mounting was lost | The clock moves at least 1 ms from step to step (§4) |
 | What does replacing the window's timers miss? | `AbortSignal.timeout`, `scheduler.postTask` with a delay, animation events, timers in workers | These stay uncontrolled (§6) |
 
 ## 3. Decision: our own timers
@@ -53,7 +54,7 @@ sequenceDiagram
 
 - **The page** keeps the callbacks and reports timers being set and cleared. It never fires one by itself.
 - **The coordinator** computes when each timer is due, and fires it as a complete step. This keeps every decision in `core` (D1).
-- **The clock** in the page is set at the start of each step, and stands still until the next one.
+- **The clock** in the page is set at the start of each step, and stands still until the next one. If virtual time has not moved since the page's last step, its clock still shows 1 ms more, because apps rely on time passing. It is exact again as soon as virtual time catches up. This affects only what the page shows, never when a timer is due.
 
 ### What the page replaces
 
@@ -61,7 +62,7 @@ sequenceDiagram
 |---|---|
 | `setTimeout`, `clearTimeout` | Due after the given delay. After 5 nested timers the minimum is 4 ms, as in browsers, so a zero-delay loop cannot stop time |
 | `setInterval`, `clearInterval` | Set again just before each run, as Chromium does. The specification says after |
-| `requestAnimationFrame` and its cancel function | Due at the next multiple of 16 ms |
+| `requestAnimationFrame` and its cancel function | Due at the next multiple of 16 ms. All callbacks of one frame get the same time |
 | `requestIdleCallback` and its cancel function | Due after 1 ms |
 | `Date`, `Date.now`, `performance.now`, `performance.timeOrigin` | Virtual time. `Date` starts at a fixed moment |
 
@@ -71,7 +72,8 @@ sequenceDiagram
 |---|---|
 | `NodeAction` | New: `timer-set` (id, delay) and `timer-clear` (id) |
 | `NodeRuntime` | New command `fire`. `beginStep` and `deliver` also receive the current virtual time |
-| `RuntimeConfig` | New `virtualTime`, which holds the start date. Optional until T3 switches it on |
+| `RuntimeConfig` | New `startDateMs` |
+| `PageHostOptions` | New `startDate` |
 | `NodeHost` | New `fire`. `invoke` and `deliver` also receive the current virtual time |
 | `Experiment` | New `timers` option, see §5 |
 | `RunResult` | New `waitingTimers`: those that had not fired when the run ended |
@@ -86,7 +88,7 @@ Three details are easy to get wrong:
 
 ## 5. When does a run end?
 
-This is the hardest part. Today a phase ends when the queue is empty. With one `setInterval`, it never is.
+This is the hardest part. Without timers, a phase ends when the queue is empty. With one `setInterval`, it never is.
 
 A retry loop and a debounce look the same from outside, so the framework cannot guess which timers matter. The experiment sets a limit in virtual time:
 
@@ -108,7 +110,7 @@ An experiment whose app sets no timers must behave exactly as before.
 
 - **Not controlled:** `AbortSignal.timeout`, `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
 - **Still showing real time:** `Temporal.Now`, `Intl.DateTimeFormat` without a date, `event.timeStamp`, and the times in performance entries.
-- **Everything in one step happens at the same moment.** A library that compares when an event happened with when its handler was added could be confused. Vue is untested.
+- **Everything in one step happens at the same moment.** Vue needed the rule in §4 to work across steps. Within one step, a handler added and used at once could still be ignored.
 - **`fetch` is still uncontrolled.** Apps that poll a server need network control as well, which is a separate feature.
 - **Timers fire exactly on time.** Real ones run late, and browsers slow them down a lot in hidden tabs. Late timers would make a good fault, once this works.
 - **An operation cannot wait for a timer.** Time stands still during a step, so an operation should act and not wait for a delayed result. The same goes for `ready`.
@@ -122,8 +124,8 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | T1. Core. **Done** | Queue entries, clock, end-of-run rule, trace events, waiting timers in the report, timers for in-memory nodes | Property tests hold with timers. Every message is still accounted for, and time never goes backwards |
-| T2. Browser. **Done** | Timers and clock in the page, switched off by default | Parity tests agree with native timers on order, arguments, clearing and nesting |
-| T3. Playwright | `fire`, the start date, and virtual time switched on for every page. The old marking of timer callbacks as strays goes away | A debounced app on real tabs gives the same trace in 20 of 20 runs |
+| T2. Browser. **Done** | Timers and clock in the page | Parity tests agree with native timers on order, arguments, clearing and nesting |
+| T3. Playwright. **Done** | `fire`, the start date, and virtual time switched on for every page. The old marking of timer callbacks as strays is gone | A debounced app on real tabs gives the same trace in 20 of 20 runs. Measured with three tabs, polling, an animation loop and faults |
 | T4. Example | A shared draft that saves after a pause, in one broken and one correct version | The broken one fails and replays, and the correct one passes |
 
 The trace hash pinned in `tests/integration/counter.spec.ts` must not change in any step.

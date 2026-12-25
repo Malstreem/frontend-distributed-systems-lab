@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone) and [TIMERS.md](TIMERS.md) (virtual timers, in progress).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone) and [TIMERS.md](TIMERS.md) (virtual timers).
 
 ## 1. Summary
 
@@ -12,7 +12,7 @@ The framework is a **discrete-event simulator whose nodes are real browser pages
 - Exactly one node runs at a time. The coordinator gives it one step, waits for it to go quiet, records what it did, then picks the next step.
 - Message payloads still travel between pages over the native `BroadcastChannel`. Only metadata goes through Node.js.
 
-Reproducibility follows from this: if one place decides the order and only one node runs at a time, the order is a function of the seed. Where that breaks (timers, network, workers), the framework **detects and reports it** instead of claiming determinism it does not have.
+Reproducibility follows from this: if one place decides the order and only one node runs at a time, the order is a function of the seed. Where that breaks (network, workers), the framework **detects and reports it** instead of claiming determinism it does not have.
 
 ## 2. Evidence
 
@@ -54,7 +54,7 @@ Otherwise the proposal holds up: three packages, a browser-free core, and a grap
 5. **Fault realism is unaddressed.** A live `BroadcastChannel` does not normally drop, duplicate or reorder one sender's messages. Injecting those tests the app's *protocol*, which matters if it may later run over WebSocket, but a user can fairly reply "that can't happen". Each transport declares its guarantees, and the report flags faults that exceed them.
 6. **The MVP does not validate the microfrontend use case.** Microfrontends usually share one page and call each other synchronously through shared objects or an event bus. No message exists to intercept, and an ambient shim cannot tell which one is calling. Hence D7, and the recommendation to prototype an event-bus adapter **before** freezing the public API.
 7. **Shared storage bypasses messaging.** `localStorage`, IndexedDB, cookies and Web Locks also couple tabs. Because steps run one at a time, their effects are ordered in practice, but races *inside* them are not explored. The MVP does not record them.
-8. **App-level randomness is outside our control.** `Math.random`, `crypto.randomUUID` and `Date.now` can make traces differ. The MVP detects this through trace comparison but does not virtualise them.
+8. **App-level randomness is outside our control.** `Math.random` and `crypto.randomUUID` can make traces differ. Trace comparison detects this, but they are not replaced.
 
 ## 5. Packages
 
@@ -124,21 +124,22 @@ Each consumer gets its own stream derived from the seed and a label: `workload`,
 
 ## 7. The limits of determinism
 
-| Source | Controlled? | MVP behaviour |
+| Source | Controlled? | Behaviour |
 |---|---|---|
 | Delivery order, faults, operation order | Yes | From the seed |
 | Microtasks and promise chains inside a step | Yes | Drained before the step ends |
 | Internal `MessageChannel` tasks (React's scheduler, for example) | Mostly | A step ends after 10 tasks in a row without activity. A small React app needed 4 |
-| `setTimeout`, `setInterval`, `requestAnimationFrame` | No | Anything they send is a stray, even while a step is open |
+| `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` | Yes | Fired by the coordinator, see [TIMERS.md](TIMERS.md) |
+| `Date`, `performance.now` | Yes | Virtual time |
 | `fetch`, WebSocket, IndexedDB callbacks | No | A stray if they run between steps. During a step they cannot be told apart from it |
-| `Math.random`, `Date.now`, `randomUUID` | No | Caught by trace comparison if they affect recorded data |
+| `Math.random`, `randomUUID` | No | Caught by trace comparison if they affect recorded data |
 | Workers, and channels in iframes | No | Reported as unmanaged |
 
 A **stray** is anything a page does that no step caused: sending, opening or closing a channel, or throwing an error. A stray message is recorded and still delivered, but the run can no longer be `passed`: it becomes `inconclusive`, unless an invariant fails, in which case it is `failed` and marked not reliably replayable.
 
-Strays arrive in wall-clock time, so before treating the queue as empty the coordinator waits a short real-time window (50 ms by default) for late ones. It then reads every node's state again, so a timer that changes state without sending anything is noticed too. Activity after that window is missed, and so is a timer that changes only state while a step is open.
+Strays arrive in wall-clock time, so before treating the queue as empty the coordinator waits a short real-time window (50 ms by default) for late ones. It then reads every node's state again, so a late callback that changes state without sending anything is noticed too. Activity after that window is missed.
 
-**Consequence to accept knowingly:** until timers are virtualised, apps that debounce or poll will be mostly inconclusive. That is being built now, see [TIMERS.md](TIMERS.md).
+**Consequence to accept knowingly:** until `fetch` is controlled, apps that load data from a server will often be inconclusive.
 
 ## 8. Experiment lifecycle
 
@@ -198,7 +199,7 @@ The shim posts on a prefixed channel name (`fds:<runId>:<name>`), so uninstrumen
 |---|---|---|
 | `beginStep` / `endStep` | coordinator → page | `endStep` drains, then returns `NodeEffects` |
 | `deliver` | coordinator → page | Dispatches one held message, drains, returns `NodeEffects` |
-| `fire` | coordinator → page | Runs one waiting timer, drains, returns `NodeEffects`. Not used yet, see [TIMERS.md](TIMERS.md) |
+| `fire` | coordinator → page | Runs one waiting timer, drains, returns `NodeEffects` |
 | `discard` | coordinator → page | Frees held messages that were dropped |
 | `takeActions` | coordinator → page, once nothing is left to run | Returns what happened since the last reply |
 
@@ -301,7 +302,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 | Now (MVP) | Next, in this order | Later |
 |---|---|---|
-| Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers | Workers, SharedWorkers |
+| Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (all but the example done) | Workers, SharedWorkers |
 | In-memory host | 2. In-page event-bus adapter for microfrontends, then freeze the API | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Decision replay and shrinking | Inspector, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition | Module Federation |
@@ -314,7 +315,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **Still open after the MVP**
 
-- **Q4.** Are 10 quiet tasks enough for large apps? A small React page needed 4. Vue is untested.
+- **Q4.** Are 10 quiet tasks enough for large apps? A small React page needed 4, and a small Vue page works.
 - **Q5.** Do Firefox and WebKit behave the same? The MVP commits to Chromium only.
 
 **To settle with the next features**
