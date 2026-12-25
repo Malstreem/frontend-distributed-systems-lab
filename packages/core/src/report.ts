@@ -1,6 +1,5 @@
 import { stableStringify } from './json.js';
-import type { Json } from './protocol.js';
-import { formatTimeline } from './timeline.js';
+import { field, formatTimeline, namesOf } from './timeline.js';
 import type { TraceComparison } from './trace.js';
 import type { FaultId, PlannedOp, RunResult, TraceEvent } from './types.js';
 
@@ -16,23 +15,44 @@ export interface ReportOptions {
 
 /** Plain-text summary of a run: what went wrong, and what led up to it. */
 export function formatReport(result: RunResult, options: ReportOptions = {}): string {
-  const { verdict, violations, problems, waitingTimers, unheardEvents, trace } = result;
-  const { experiment, seed, config } = trace.header;
-  const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
-  const nodes = (config as { nodes?: readonly string[] } | null)?.nodes ?? [];
-  const fired = count('timer.fired');
-  const [requests, lost] = [count('request.sent'), count('request.dropped')];
+  const { verdict, violations, problems, trace } = result;
+  const { experiment, seed } = trace.header;
   const lines = [
     `${verdict.toUpperCase()}  ${experiment}  seed=${seed}`,
-    `  ${nodes.length} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
+    ...describeOverview(result),
+  ];
+  for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
+  if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
+  lines.push(...describeRest(result));
+
+  if (verdict !== 'passed') {
+    const end = violations[0]?.seq ?? trace.events.length;
+    const { lines: last = TIMELINE_LINES } = options;
+    const timeline = formatTimeline(trace, { last, before: end });
+    lines.push('', '  What happened:', timeline.replace(/^/gm, '  '));
+  }
+  lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
+  return lines.join('\n');
+}
+
+/** How much happened, and which part of an experiment this was. */
+export function describeOverview(result: RunResult): string[] {
+  const { trace } = result;
+  const count = (type: TraceEvent['type']) => trace.events.filter((e) => e.type === type).length;
+  const fired = count('timer.fired');
+  const [requests, lost] = [count('request.sent'), count('request.dropped')];
+  return [
+    `  ${namesOf(trace).length} nodes, ${count('op.invoked')} operations, ${count('message.received')} deliveries, ` +
       `${count('message.dropped')} drops, ${count('message.duplicated')} duplications` +
       (fired > 0 ? `, ${fired} timers fired` : '') +
       (requests > 0 ? `, ${requests} requests (${lost} lost)` : ''),
+    ...describePart(result),
   ];
-  lines.push(...describePart(result));
-  for (const { invariant, message } of violations) lines.push('', `  ${invariant}: ${message}`);
-  if (problems.length > 0) lines.push('', ...problems.map((problem) => `  ! ${problem}`));
+}
 
+/** What a verdict does not say. */
+export function describeRest({ trace, waitingTimers, unheardEvents }: RunResult): string[] {
+  const lines: string[] = [];
   const unnatural = trace.events.filter((e) => field(e, 'exceedsTransport') === true).length;
   if (unnatural > 0) {
     lines.push('', `  ${unnatural} injected faults go beyond what this transport normally does.`);
@@ -58,15 +78,7 @@ export function formatReport(result: RunResult, options: ReportOptions = {}): st
         `The next one was due at ${next.dueMs}ms on ${next.node}.`,
     );
   }
-
-  if (verdict !== 'passed') {
-    const end = violations[0]?.seq ?? trace.events.length;
-    const { lines: last = TIMELINE_LINES } = options;
-    const timeline = formatTimeline(trace, { last, before: end });
-    lines.push('', '  What happened:', timeline.replace(/^/gm, '  '));
-  }
-  lines.push('', `  Trace ${trace.hash}${options.traceFile ? `  ${options.traceFile}` : ''}`);
-  return lines.join('\n');
+  return lines;
 }
 
 /** What is left of a run that was made smaller, or that only repeats a part of one. */
@@ -186,8 +198,4 @@ function describe(event: TraceEvent): string {
 function describeRequest(event: TraceEvent): string {
   const path = String(field(event, 'url')).replace(/^\w+:\/\/[^/]*/, '');
   return `${field(event, 'request')} ${field(event, 'method')} ${path || '/'}`;
-}
-
-function field({ data }: TraceEvent, name: string): Json | undefined {
-  return (data as { readonly [key: string]: Json } | null)?.[name];
 }

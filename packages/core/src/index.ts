@@ -2,6 +2,7 @@ export * from './protocol.js';
 export * from './types.js';
 export { delay, drop, duplicate, isolate, reorder } from './faults.js';
 export { converged, noUncaughtErrors } from './invariants.js';
+export { formatHtmlReport } from './page.js';
 export { patternSource, type UrlPattern } from './pattern.js';
 export { createRng } from './rng.js';
 export { assertPassed, formatComparison, formatReport, type ReportOptions } from './report.js';

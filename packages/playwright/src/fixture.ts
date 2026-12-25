@@ -1,5 +1,6 @@
 import {
   compareTraces,
+  formatHtmlReport,
   formatReport,
   parseTrace,
   runExperiment,
@@ -27,6 +28,8 @@ export interface PageExperiment extends Experiment, PageHostOptions {
 export interface PageRunResult extends RunResult {
   /** Path of the saved trace, in JSON Lines format. */
   readonly traceFile: string;
+  /** Path of a page that shows what happened, if the run did not pass. */
+  readonly reportFile?: string;
 }
 
 export interface Frontquake {
@@ -88,7 +91,17 @@ export const test = base.extend<{ frontquake: Frontquake }>({
         const body = formatReport(result, { traceFile, lines: Infinity });
         await testInfo.attach(`${name} seed ${experiment.seed}`, { body });
       }
-      return { ...result, traceFile };
+      if (verdict === 'passed') return { ...result, traceFile };
+
+      const path = traceFile.replace(/jsonl$/, 'html');
+      await writeFile(path, formatHtmlReport(result, { traceFile }));
+      // Unlike `attach`, this does not copy the file.
+      testInfo.attachments.push({
+        name: `${name} seed ${experiment.seed}, open in a browser`,
+        path,
+        contentType: 'text/html',
+      });
+      return { ...result, traceFile, reportFile: path };
     };
 
     const run = async (experiment: PageExperiment) => save(experiment, await execute(experiment));

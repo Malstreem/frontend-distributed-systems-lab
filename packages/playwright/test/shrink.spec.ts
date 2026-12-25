@@ -1,5 +1,6 @@
 import { delay, drop, type Invariant } from '@frontquake/core';
 import { readdir, readFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, test, type PageExperiment } from '../src/index.js';
 
@@ -48,8 +49,12 @@ test('shrinks a failure and saves only the smallest run', async ({ frontquake },
   expect(only.operations).toHaveLength(1);
   expect(only.faults).toEqual(['messages/1:drop/a>b/ep1/0']);
 
-  expect(await readdir(testInfo.outputDir)).toHaveLength(1);
-  expect(testInfo.attachments).toHaveLength(1);
+  // The trace, and the page that shows it.
+  expect((await readdir(testInfo.outputDir)).map((name) => extname(name)).sort()).toEqual([
+    '.html',
+    '.jsonl',
+  ]);
+  expect(testInfo.attachments).toHaveLength(2);
   expect(String(testInfo.attachments[0]!.body)).toMatch(/Shrunk in \d+ runs: operations 6 → 1/);
   expect(await readFile(smallest.traceFile, 'utf8')).toContain('"only"');
 });
