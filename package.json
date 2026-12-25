@@ -12,7 +12,7 @@
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "lint": "eslint .",
-    "check:architecture": "pnpm --filter @fds-tests/architecture test",
+    "check:architecture": "eslint . && pnpm --filter @fds-tests/architecture test",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
