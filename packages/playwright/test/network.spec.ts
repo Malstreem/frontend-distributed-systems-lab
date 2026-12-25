@@ -295,7 +295,7 @@ test('shows invariants what the server knows', async ({ frontquake }, testInfo) 
     { state: { count: 1 } },
   ]);
   // The attached report tells the whole story.
-  const report = String(testInfo.attachments.at(-1)!.body);
+  const report = String(testInfo.attachments.at(-2)!.body);
   expect(report).toMatch(/a +opens\n/);
   expect(report).toMatch(/server +now has \{"count":1\}\n/);
 

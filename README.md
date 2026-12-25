@@ -37,6 +37,7 @@ Today, nodes are real Chromium pages talking over the native `BroadcastChannel`,
 - **Faults**: `delay`, `drop`, `duplicate` and `reorder`, for all messages or only some.
 - **Invariants**: `converged()` and `noUncaughtErrors()`, or your own.
 - **Readable reports.** A failed run tells in plain words what each tab and the server did.
+- **A page for each failed run.** It shows [who sent what to whom](#5-look-at-what-happened), and what led to each step.
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
 - **Shrinking.** A failure with dozens of operations and faults becomes one with a few, which you can keep as a test.
 - **In-memory nodes**, for trying thousands of seeds without a browser.
@@ -148,6 +149,18 @@ Three tabs were clicked at about the same time. Each one counted to 1, told the 
 `a:1` is the first message of tab `a`, and `(0:delay)` names the fault rule that acted, counted from 0. The number at the start of a line is the event in the trace file. The report that Playwright attaches to the test has all lines, and `formatTimeline(result.trace)` returns them for any run.
 
 The [integration suite](tests/integration/counter.spec.ts) has more examples. To use the counter by hand, run `pnpm --filter @frontquake-examples/multi-tab-counter dev` and open the address it prints in several tabs.
+
+### 5. Look at what happened
+
+Each run that does not pass also gets a page. Playwright prints its path, and its own HTML report links to it:
+
+![A lane for each tab and the server, with an arrow for each request. An order was placed twice because an answer was lost.](docs/images/report.png)
+
+- **Each tab and the server have a lane**, and arrows show what they send. Orange marks where a fault acted, and a red cross marks what never arrived.
+- **Click a step**, or use the arrow keys, to see what led to it and what everyone had at that moment.
+- **It is one file that loads nothing**, so CI can keep it and you can send it to someone. It contains the whole trace, including the state and messages of your app.
+
+For other runs, `formatHtmlReport(result)` returns the page as text, and `result.reportFile` is the path of the one that was saved.
 
 ## Describing an experiment
 

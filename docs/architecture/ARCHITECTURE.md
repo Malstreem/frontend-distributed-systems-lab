@@ -241,7 +241,7 @@ Notes:
 - **A delayed message** is `message.scheduled` with a non-zero delay and the names of the rules responsible, so there is no separate `delayed` event.
 - **Causality** needs no vector clocks. One coordinator totally orders events, and `cause` links plus per-node order give happens-before.
 - **IDs are deterministic**: per-node counters, never UUIDs.
-- **The trace file** is JSON Lines, header first. It is the only contract the future inspector depends on.
+- **The trace file** is JSON Lines, header first. Everything that shows a run is made from it: the text report and the HTML report in `core`, and any later tool.
 
 ### Developer-facing API
 
@@ -311,7 +311,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 |---|---|---|
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
-| `BroadcastChannel` shim | 3. Network requests (done), then shrinking (done) | Inspector, CLI, React helpers |
+| `BroadcastChannel` shim | 3. Network requests (done), then shrinking (done) | Comparing two runs, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition (done) | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions

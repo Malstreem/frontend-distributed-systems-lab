@@ -5,7 +5,7 @@ import type { Trace, TraceEvent } from './types.js';
 
 const MAX_VALUE_LENGTH = 140;
 /** Who acts when a request arrives. */
-const SERVER = 'server';
+export const SERVER = 'server';
 const LEAVES = { close: 'closes', crash: 'crashes', reload: 'reloads' };
 
 export interface TimelineOptions {
@@ -15,7 +15,7 @@ export interface TimelineOptions {
   readonly before?: number;
 }
 
-interface Line {
+export interface Line {
   readonly event: TraceEvent;
   readonly who: string;
   readonly text: string;
@@ -26,11 +26,9 @@ export function formatTimeline(
   { header, events }: Pick<Trace, 'header' | 'events'>,
   { last = Infinity, before = events.length }: TimelineOptions = {},
 ): string {
-  const story = new Story(events);
-  const all = events.slice(0, before).flatMap((event) => story.tell(event));
+  const all = tellStory(events).filter(({ event }) => event.seq < before);
   const lines = all.slice(Math.max(0, all.length - last));
-  const nodes = (header.config as { nodes?: readonly string[] } | null)?.nodes ?? [];
-  const width = Math.max(...[...nodes, SERVER].map(({ length }) => length));
+  const width = Math.max(...[...namesOf({ header }), SERVER].map(({ length }) => length));
   const left = all.length - lines.length;
   return [
     ...(left > 0 ? [`      ... ${left} earlier lines`] : []),
@@ -40,6 +38,12 @@ export function formatTimeline(
       return `${`#${seq}`.padStart(5)} ${time.padStart(8)}  ${who.padEnd(width)}  ${text}`;
     }),
   ].join('\n');
+}
+
+/** One line for each event that matters. */
+export function tellStory(events: readonly TraceEvent[]): Line[] {
+  const story = new Story(events);
+  return events.flatMap((event) => story.tell(event));
 }
 
 class Story {
@@ -179,6 +183,12 @@ function show(value: Json | undefined): string {
   return text.length > MAX_VALUE_LENGTH ? `${text.slice(0, MAX_VALUE_LENGTH)}...` : text;
 }
 
-function field({ data }: TraceEvent, name: string): Json | undefined {
+/** The nodes of a run. One with a broken configuration has none. */
+export function namesOf({ header }: Pick<Trace, 'header'>): readonly string[] {
+  return (header.config as { nodes?: readonly string[] } | null)?.nodes ?? [];
+}
+
+/** One of the values that belong to an event. */
+export function field({ data }: TraceEvent, name: string): Json | undefined {
   return (data as { readonly [key: string]: Json } | null)?.[name];
 }
