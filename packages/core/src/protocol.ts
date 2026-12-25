@@ -2,7 +2,7 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 export type NodeId = string;
 export type EndpointId = string;
@@ -123,6 +123,11 @@ export interface RuntimeConfig {
   readonly apps: readonly AppConfig[];
   /** Source of a regular expression for the types of the events to record. Default: none. */
   readonly events?: string;
+  /** Take control of requests. Default: they reach the server and the app as they normally do. */
+  readonly network?: {
+    /** Source of a regular expression for URLs, without query, to leave alone. */
+    readonly uncontrolled?: string;
+  };
   /** The coordinator decides when scripts load, so ask it before a step ends. Default false. */
   readonly controlsScripts?: boolean;
   /** Separates experiments that share a browser context. */
@@ -156,6 +161,15 @@ export interface NodeRuntime {
   ): Promise<NodeEffects>;
   /** Runs one waiting timer as a complete step. */
   fire(step: number, timer: TimerId, nowMs: number): Promise<NodeEffects>;
+  /**
+   * Sends a waiting request and waits for the whole answer. The app does not notice. Rejects if
+   * the server takes longer than `arrivalTimeoutMs`.
+   */
+  send(step: number, request: RequestId, nowMs: number): Promise<NodeEffects>;
+  /** Gives the app the answer that arrived, as a complete step. */
+  answer(step: number, request: RequestId, nowMs: number): Promise<NodeEffects>;
+  /** Gives the app a network error instead, as a complete step. */
+  fail(step: number, request: RequestId, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): void;
   /** Reports what happened since the last step. */
   takeActions(): NodeEffects;

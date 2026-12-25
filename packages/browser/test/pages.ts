@@ -38,6 +38,7 @@ export async function openNode(
   context: BrowserContext,
   node: string,
   options: Partial<RuntimeConfig> = {},
+  url = ORIGIN,
 ): Promise<Node> {
   const page = await context.newPage();
   const config = {
@@ -50,7 +51,7 @@ export async function openNode(
   await page.addInitScript({
     content: `(() => { ${script}; __fdsRuntime.installInFrame(${JSON.stringify(config)}); })()`,
   });
-  await page.goto(ORIGIN);
+  await page.goto(url);
   const runtime = new Proxy({} as Runtime, {
     get:
       (_target, command: string) =>

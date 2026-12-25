@@ -313,7 +313,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md) and [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) are done. Next, in this order:
 
-1. **[Network requests](docs/architecture/FETCH.md)**, so that a test decides when each answer arrives and which ones get lost. In progress: in-memory nodes support them, real pages do not yet.
+1. **[Network requests](docs/architecture/FETCH.md)**, so that a test decides when each answer arrives and which ones get lost. In progress: in-memory nodes support them, Playwright tests do not yet.
 2. **Shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.

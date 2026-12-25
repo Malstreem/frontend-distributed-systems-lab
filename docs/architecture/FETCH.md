@@ -1,6 +1,6 @@
 # Controlling network requests
 
-Status: **approved**. Step N1 of the [build order](#7-build-order) is implemented, so in-memory nodes can send requests. Real pages do not support this yet.
+Status: **approved**. Steps N1 and N2 of the [build order](#7-build-order) are implemented. In-memory nodes can send requests, and the code that runs in the page can control them. Playwright tests do not switch it on yet.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -130,7 +130,8 @@ sequenceDiagram
 | `Experiment` | New `network` option |
 | Trace | New events `request.sent`, `request.scheduled`, `request.dropped`, `request.handled`, `request.answered`, `request.failed` and `request.aborted`. They hold the method, the URL without its query, and the status, but no bodies. Queries and bodies often contain random ids or private data |
 | In-memory nodes | A `request` function and a server written in the test |
-| `PROTOCOL_VERSION` | 5 |
+| `RuntimeConfig` | New optional `network`. Without it, a page's requests stay as they are. Step N3 always sets it |
+| `PROTOCOL_VERSION` | 6 |
 
 Experiments whose app sends no requests must give exactly the same traces as before.
 
@@ -140,6 +141,9 @@ Experiments whose app sends no requests must give exactly the same traces as bef
 - **Streams are not controlled.** An answer of type `text/event-stream` goes straight to the app, and is reported like a worker is. Any other body that never ends makes the run `errored`, naming the URL, unless it is listed in `uncontrolled`.
 - **Answers that arrive piece by piece arrive at once**, because the whole body is read first. Showing partial results is not tested.
 - **Not controlled:** WebSocket, `EventSource`, `sendBeacon`, synchronous `XMLHttpRequest`, and requests by workers, iframes, images and forms.
+- **`AbortSignal.timeout` follows virtual time**, but only when requests are controlled.
+- **Promise callbacks run a little later than natively** between the events of one `XMLHttpRequest`: after `loadend`, not between `load` and `loadend`.
+- **Restarting an `XMLHttpRequest` in its own `readystatechange`, before it is done,** gives a clean second answer here. Chromium mixes in parts of the first one.
 - **Time in the server is real.** A server that uses random values or the date can make replays differ, and the comparison shows where.
 - **A server keeps its state** between runs unless the test resets it, for example with a mock that `prepareContext` creates anew.
 
@@ -150,7 +154,7 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | N1. Core. **Done** | Both legs in the queue, faults, trace events, the report, all with in-memory nodes | Property tests hold with requests. Every request is answered, lost or aborted, exactly once. Old experiments give the same traces |
-| N2. Browser | `fetch` and `XMLHttpRequest` in the page | Parity tests agree with the native versions on answers, errors, aborting and order of events |
+| N2. Browser. **Done** | `fetch` and `XMLHttpRequest` in the page | Parity tests agree with the native versions on answers, errors, aborting and order of events |
 | N3. Playwright | `network` on real pages, with real and mocked servers | One seed gives the same trace in 20 of 20 runs, whatever the speed of the server |
 | N4. Example | An order form that tries again after an error, in one broken and one correct version | The broken one orders twice and replays, and the correct one passes with every fault |
 

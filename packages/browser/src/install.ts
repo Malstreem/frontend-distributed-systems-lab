@@ -3,11 +3,13 @@ import { createChannelClass } from './channel.js';
 import { installClock } from './clock.js';
 import { installEvents } from './events.js';
 import { replace } from './replace.js';
+import { installFetch } from './requests.js';
 import { Runtime } from './runtime.js';
-import { installTimers } from './timers.js';
+import { installSignalTimeout, installTimers } from './timers.js';
+import { installXhr } from './xhr.js';
 
 /**
- * Takes control of this page's messages, timers and clock. Must run before any application code.
+ * Takes control of this page's messages, timers, clock and, if asked to, requests. Must run before any application code.
  *
  * From then on messages and timers wait until something calls the returned runtime's commands,
  * so in a page without a coordinator nothing arrives and no timer fires.
@@ -22,6 +24,11 @@ export function install(config: RuntimeConfig): NodeRuntime {
   reportConstruction(window, 'Worker', 'a Worker', (what) => runtime.unmanaged(what));
   reportConstruction(window, 'SharedWorker', 'a SharedWorker', (what) => runtime.unmanaged(what));
   installTimers(runtime.timers);
+  if (config.network) {
+    installFetch(runtime.requests);
+    installXhr(runtime);
+    installSignalTimeout(runtime.timers);
+  }
   installClock(() => runtime.timers.clockMs, config.startDateMs);
 
   window.addEventListener('error', ({ error, message }) =>
