@@ -239,7 +239,7 @@ for (const [name, code] of Object.entries(cases)) {
     await native.close();
     expect(expected).not.toEqual([]);
 
-    const node = await openNode(context, 'a', { virtualTime: { startDateMs: 1_735_689_600_000 } });
+    const node = await openNode(context, 'a');
     await node.runtime.endStep(0);
     await node.runtime.beginStep(1, 0);
     await runCase(node.page, code);

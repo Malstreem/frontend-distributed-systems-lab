@@ -6,10 +6,10 @@ import { Runtime } from './runtime.js';
 import { installTimers } from './timers.js';
 
 /**
- * Takes control of this page's messaging. Must run before any application code.
+ * Takes control of this page's messages, timers and clock. Must run before any application code.
  *
- * From then on `BroadcastChannel` messages are held until something calls the returned
- * runtime's commands, so a page without a coordinator never receives any.
+ * From then on messages and timers wait until something calls the returned runtime's commands,
+ * so in a page without a coordinator nothing arrives and no timer fires.
  */
 export function install(config: RuntimeConfig): NodeRuntime {
   if (RUNTIME_GLOBAL in window) throw new Error('The runtime is already installed');
@@ -20,12 +20,8 @@ export function install(config: RuntimeConfig): NodeRuntime {
   replace(window, 'BroadcastChannel', createChannelClass(NativeChannel, runtime));
   reportConstruction(window, 'Worker', 'a Worker', runtime.unmanaged);
   reportConstruction(window, 'SharedWorker', 'a SharedWorker', runtime.unmanaged);
-  if (config.virtualTime) {
-    installTimers(runtime.timers);
-    installClock(() => runtime.timers.nowMs, config.virtualTime.startDateMs);
-  } else {
-    markTimers(runtime);
-  }
+  installTimers(runtime.timers);
+  installClock(() => runtime.timers.clockMs, config.startDateMs);
 
   window.addEventListener('error', ({ error, message }) =>
     // Failed resource loads also fire `error`, but do not reach window without capture.
@@ -72,23 +68,4 @@ function reportConstruction(
     },
   });
   replace(target, name, Reporting);
-}
-
-function markTimers({ timerCallback }: Runtime): void {
-  for (const name of [
-    'setTimeout',
-    'setInterval',
-    'requestAnimationFrame',
-    'requestIdleCallback',
-  ] as const) {
-    const native = window[name] as ((...args: unknown[]) => number) | undefined;
-    if (!native) continue;
-    replace(window, name, (callback: unknown, ...rest: unknown[]) =>
-      native.call(
-        window,
-        typeof callback === 'function' ? timerCallback(callback as () => void) : callback,
-        ...rest,
-      ),
-    );
-  }
 }

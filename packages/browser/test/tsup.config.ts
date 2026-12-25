@@ -1,8 +1,8 @@
 import { defineConfig } from 'tsup';
 
-/** Bundles the React page used by runtime.spec.ts. */
+/** Bundles the pages that use a framework. */
 export default defineConfig({
-  entry: { 'react-app': 'test/react-app.tsx' },
+  entry: { 'react-app': 'test/react-app.tsx', 'vue-app': 'test/vue-app.ts' },
   outDir: 'test/.build',
   tsconfig: 'test/tsconfig.json',
   format: ['iife'],

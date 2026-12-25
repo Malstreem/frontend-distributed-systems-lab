@@ -27,9 +27,8 @@ interface TimerContext {
 
 /** Holds the page's timers and its clock. Neither moves unless the coordinator says so. */
 export class Timers {
-  /** Virtual time of the current step, or of the last one. */
-  nowMs = 0;
-
+  #nowMs = 0;
+  #clockMs = 0;
   readonly #context: TimerContext;
   readonly #waiting = new Map<TimerId, Timer>();
   readonly #handles = new Map<number, Timer>();
@@ -43,6 +42,20 @@ export class Timers {
     this.#nextTask.port1.onmessage = () => (this.#nesting = 0);
   }
 
+  /** What the page's clock shows. */
+  get clockMs(): number {
+    return this.#clockMs;
+  }
+
+  /**
+   * Moves to the virtual time of a step. The clock always moves a little, because apps rely on
+   * time passing: Vue ignores an event if its handler was added in the same millisecond.
+   */
+  startStep(nowMs: number): void {
+    this.#nowMs = nowMs;
+    this.#clockMs = Math.max(nowMs, this.#clockMs + 1);
+  }
+
   setTimeout(callback: () => void, delayMs: number): number {
     return this.#set('timeout', callback, delayMs);
   }
@@ -51,8 +64,10 @@ export class Timers {
     return this.#set('timeout', callback, everyMs, { everyMs });
   }
 
-  requestFrame(callback: () => void): number {
-    return this.#set('frame', callback, FRAME_MS - (this.nowMs % FRAME_MS));
+  /** All callbacks of one frame get the same time, however long the others took. */
+  requestFrame(callback: FrameRequestCallback): number {
+    const run = () => callback.call(window, this.#nowMs);
+    return this.#set('frame', run, FRAME_MS - (this.#nowMs % FRAME_MS));
   }
 
   requestIdle(callback: () => void): number {
@@ -137,7 +152,7 @@ export function installTimers(timers: Timers): void {
 
   replace(window, 'requestAnimationFrame', (callback: FrameRequestCallback) => {
     if (typeof callback !== 'function') return requestAnimationFrame.call(window, callback);
-    return timers.requestFrame(() => callback.call(window, timers.nowMs));
+    return timers.requestFrame(callback);
   });
   replace(window, 'cancelAnimationFrame', (handle: number) => timers.clear('frame', handle | 0));
 

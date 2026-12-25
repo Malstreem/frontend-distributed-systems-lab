@@ -105,40 +105,15 @@ test.describe('activity outside a step', () => {
     expect(effects[2]!.stray).toBeUndefined();
   });
 
-  const callbacks: Record<string, () => void> = {
-    setTimeout: () => void setTimeout(() => window.channel.postMessage(1)),
-    'setTimeout with an await': () =>
-      void setTimeout(async () => {
-        for (let i = 0; i < 5; i++) await null;
-        window.channel.postMessage(1);
-      }),
-    setInterval: () => {
-      const timer = setInterval(() => {
-        clearInterval(timer);
-        window.channel.postMessage(1);
-      });
-    },
-    requestAnimationFrame: () => void requestAnimationFrame(() => window.channel.postMessage(1)),
-    requestIdleCallback: () => void requestIdleCallback(() => window.channel.postMessage(1)),
-  };
-  for (const [name, code] of Object.entries(callbacks)) {
-    test(`marks sends from ${name} as strays, even during a step`, async ({ context }) => {
-      const [a] = await openPair(context);
-      await a.runtime.beginStep(1, 0);
-      await a.page.evaluate(code);
-      await a.page.waitForTimeout(100);
-      await a.page.evaluate(() => window.channel.postMessage('in step'));
-      const effects = await a.runtime.endStep(1);
-      expect(effects.map(({ stray }) => stray ?? false)).toEqual([true, false]);
-    });
-  }
-
-  test('passes timer arguments through', async ({ context }) => {
+  test('marks what a late browser callback does as strays', async ({ context }) => {
     const [a] = await openPair(context);
-    const result = await a.page.evaluate(
-      () => new Promise((resolve) => setTimeout((x, y) => resolve([x, y]), 1, 'x', 'y')),
-    );
-    expect(result).toEqual(['x', 'y']);
+    // Not one of the timers we control.
+    const effects = await step(a, 1, () => {
+      AbortSignal.timeout(200).onabort = () => window.channel.postMessage(1);
+    });
+    expect(effects).toEqual([]);
+    await a.page.waitForTimeout(400);
+    expect(await a.runtime.takeActions()).toMatchObject([{ type: 'send', stray: true }]);
   });
 });
 
@@ -250,4 +225,16 @@ test('waits for React to render and run effects', async ({ context }) => {
     expect(acknowledged[0]!.stray).toBeUndefined();
     expect(await b.page.locator('output').textContent()).toBe(String(i));
   }
+});
+
+test('does not make Vue ignore clicks at the time it was mounted', async ({ context }) => {
+  await serve(context, {
+    '/': '<!doctype html><div id="root"></div><script src="/app.js"></script>',
+    '/app.js': readFileSync(new URL('./.build/vue-app.global.js', import.meta.url), 'utf8'),
+  });
+  const a = await openNode(context, 'a');
+  await a.runtime.endStep(0);
+  for (let i = 1; i <= 2; i++) await step(a, i, () => document.querySelector('button')!.click());
+  // Clicks on the inner and the outer element.
+  expect(await a.page.locator('output').textContent()).toBe('2 2');
 });

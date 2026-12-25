@@ -5,6 +5,7 @@ import {
   RUNTIME_GLOBAL,
   type NodeRuntime,
   type RuntimeConfig,
+  type TimerId,
 } from '@fds/core/protocol';
 import type { BrowserContext, Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -18,12 +19,22 @@ export interface PageHostOptions {
   /**
    * What the experiment can do on a page, by name. A thrown error is recorded as a failed
    * operation, and a Playwright timeout as one that may or may not have taken effect.
+   *
+   * Timers do not fire during an operation, so it should act and not wait for a delayed result.
    */
   readonly operations: Readonly<Record<string, (page: Page, args: Json) => Promise<unknown>>>;
   /** Reads the state that invariants see. Must return plain JSON. */
   readonly observe: (page: Page) => Promise<Json>;
-  /** Waits until a freshly loaded page can be used. Default: the `load` event is enough. */
+  /**
+   * Waits until a freshly loaded page can be used. Default: the `load` event is enough.
+   * Timers do not fire yet, so it must not wait for anything that needs one.
+   */
   readonly ready?: (page: Page) => Promise<unknown>;
+  /**
+   * What the pages' clock shows when the run starts. The same in every run, so that replays
+   * match. Default `2025-01-01T00:00:00Z`.
+   */
+  readonly startDate?: string | Date;
   /** Real-time limit for each action on a page. Default 10,000. */
   readonly timeoutMs?: number;
   /** Real time to wait for late activity before a run counts as quiet. Default 50. */
@@ -37,6 +48,7 @@ interface PageNode {
 
 /** Time for Playwright's own timeout to fire first, since its errors say more. */
 const TIMEOUT_MARGIN_MS = 1000;
+const DEFAULT_START_DATE = '2025-01-01T00:00:00Z';
 
 const runtimeScript = readFileSync(
   createRequire(import.meta.url).resolve('@fds/browser/inject'),
@@ -47,6 +59,10 @@ let runs = 0;
 /** Runs each node as a page of its own, all in one browser context. Use a host for one run. */
 export function createPageHost(context: BrowserContext, options: PageHostOptions): NodeHost {
   const { url, operations, observe, ready, timeoutMs = 10_000, quietMs = 50 } = options;
+  const startDate = new Date(options.startDate ?? DEFAULT_START_DATE);
+  if (Number.isNaN(startDate.getTime())) {
+    throw new RangeError(`startDate is not a date: ${String(options.startDate)}`);
+  }
   const nodes = new Map<NodeId, PageNode>();
   const runId = `run${++runs}`;
   const browser = context.browser();
@@ -93,6 +109,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
     environment: {
       host: 'playwright',
       browser: browser ? `${browser.browserType().name()} ${browser.version()}` : null,
+      startDate: startDate.toISOString(),
     },
 
     async start(node) {
@@ -100,7 +117,12 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       const pageNode: PageNode = { page, step: BOOT_STEP };
       nodes.set(node, pageNode);
       page.setDefaultTimeout(timeoutMs);
-      const config: RuntimeConfig = { node, runId, arrivalTimeoutMs: timeoutMs };
+      const config: RuntimeConfig = {
+        node,
+        runId,
+        arrivalTimeoutMs: timeoutMs,
+        startDateMs: startDate.getTime(),
+      };
       await page.addInitScript({
         content: `(() => {${runtimeScript};__fdsRuntime.installInFrame(${JSON.stringify(config)});})();`,
       });
@@ -136,9 +158,9 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep, nowMs);
     },
 
-    // Timers in pages are not switched on yet, see docs/architecture/TIMERS.md.
-    async fire(timer) {
-      throw new Error(`Timers in pages are not supported yet: ${timer}`);
+    async fire(timer, nowMs) {
+      const pageNode = find(nodeOf(timer));
+      return command(pageNode, 'fire', ++pageNode.step, timer, nowMs);
     },
 
     async discard(to, msgId) {
@@ -175,6 +197,7 @@ async function attempt(work: Promise<unknown>): Promise<OpOutcome> {
   }
 }
 
-function nodeOf(endpoint: EndpointId): NodeId {
-  return endpoint.slice(0, endpoint.lastIndexOf('/'));
+/** Ids of endpoints and timers start with their node. */
+function nodeOf(id: EndpointId | TimerId): NodeId {
+  return id.slice(0, id.lastIndexOf('/'));
 }

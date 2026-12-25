@@ -1,12 +1,10 @@
 import type { BrowserContext } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { expect, openNode, serve, step, test, type Node } from './pages.js';
-
-const START = Date.UTC(2025, 0, 1);
+import { expect, openNode, serve, START_DATE_MS as START, step, test, type Node } from './pages.js';
 
 async function open(context: BrowserContext, files: Record<string, string> = {}): Promise<Node> {
   await serve(context, files);
-  return openNode(context, 'a', { virtualTime: { startDateMs: START } });
+  return openNode(context, 'a');
 }
 
 const set = (id: string, delayMs: number) => ({
@@ -83,6 +81,19 @@ test('shows virtual time, which stands still between steps', async ({ context })
   await step(node, 1, () => {}, 250);
   await node.page.waitForTimeout(50);
   expect(await now()).toEqual([START + 250, START + 250, 250, START]);
+});
+
+test('moves the clock a little for every step, even at the same virtual time', async ({
+  context,
+}) => {
+  const node = await open(context);
+  await node.runtime.endStep(0);
+  const shown: number[] = [];
+  for (const [i, nowMs] of [0, 0, 0, 50, 50, 60].entries()) {
+    await step(node, i + 1, () => {}, nowMs);
+    shown.push(await node.page.evaluate(() => performance.now()));
+  }
+  expect(shown).toEqual([1, 2, 3, 50, 51, 60]);
 });
 
 test('puts animation callbacks on a fixed frame', async ({ context }) => {
