@@ -40,8 +40,8 @@ const app = ({ open, request, setTimer, emit, listen, defer }: MemoryNodeContext
         setTimer(() => {}, 10);
         setTimer(() => emit('added', 'x'), 20);
       },
-      break: () => {
-        throw new Error('no');
+      break: (message) => {
+        throw new Error(message ? String(message) : 'no');
       },
       failLater: () =>
         void setTimer(() => {
@@ -233,6 +233,11 @@ describe('the timeline', () => {
     expect(tell(result)).toContainEqual(
       expect.stringMatching(/sends a:1 "stray" \(outside a controlled step\)$/),
     );
+  });
+
+  it('keeps an error with several lines on one', async () => {
+    const result = await run([op(5, 'a', 'break', 'one\n  two\n')]);
+    expect(tell(result)).toContainEqual(expect.stringMatching(/fails to break: Error: one two $/));
   });
 
   it('shortens long values, and can be limited', async () => {

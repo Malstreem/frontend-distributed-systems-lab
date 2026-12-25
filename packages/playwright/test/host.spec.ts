@@ -253,6 +253,27 @@ test('refuses an operation with the name of a built-in one', async ({ frontquake
   );
 });
 
+for (const [how, onClick] of [
+  ['loads again', 'location.reload()'],
+  ['goes to another page', "location.href = '/other'"],
+  ['leaves the site', "location.href = 'about:blank'"],
+]) {
+  test(`says so if a page ${how} by itself`, async ({ frontquake }) => {
+    const result = await frontquake.run(experiment(app(onClick!)));
+    expect(result.verdict).toBe('errored');
+    expect(result.problems[0]).toMatch(
+      /^The page loaded again or went to another one by itself.*use the built-in operations \(/,
+    );
+  });
+}
+
+test('says the same if Playwright notices first', async ({ frontquake }) => {
+  // Which of them does is a matter of timing, so this repeats what Playwright says.
+  const observe = () => Promise.reject(new Error('page.evaluate: Execution context was destroyed'));
+  const result = await frontquake.run(experiment(app(''), { observe }));
+  expect(result.problems[0]).toMatch(/^The page loaded again or went to another one by itself/);
+});
+
 test.describe('broken infrastructure is an error, not a failure', () => {
   const failing = { name: 'never evaluated', when: 'final', check: () => 'bad' } as const;
   const cases: [string, string, Partial<PageExperiment>, RegExp][] = [

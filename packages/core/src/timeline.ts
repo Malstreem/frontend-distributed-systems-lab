@@ -66,7 +66,8 @@ class Story {
   }
 
   tell(event: TraceEvent): Line[] {
-    const text = this.#describe(event);
+    // Messages of errors can have several lines.
+    const text = this.#describe(event)?.replace(/\s*\n\s*/g, ' ') ?? null;
     if (text === null) return [];
     const isServer = event.type === 'request.handled' || event.type === 'server.changed';
     const stray = field(event, 'stray') === true || event.type === 'message.stray';
