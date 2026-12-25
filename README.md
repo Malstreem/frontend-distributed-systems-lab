@@ -6,7 +6,9 @@ A testing framework for frontend apps that run in more than one place at once, s
 
 ## The problem
 
-Open the same app in three tabs and you have a small distributed system: separate programs, each with its own state, exchanging messages. It can fail like one too:
+Some frontends are small distributed systems: separate programs, each with its own state, that exchange messages. An app that keeps its open tabs in sync is one, for example to share a cart, a draft or a logout. Microfrontends that talk to each other on one page are another. Tabs that never share anything are not.
+
+Such apps can fail like any distributed system. With tabs, for example:
 
 - Two tabs update the same value at the same moment, and one update disappears.
 - A message arrives late and overwrites newer state.
@@ -25,7 +27,7 @@ One coordinator controls the experiment. It decides which tab acts next, when ea
 
 Time is virtual, so a 30-second injected delay costs no real waiting.
 
-Nodes are real Chromium pages talking over the native `BroadcastChannel`, driven by Playwright. The app under test does not import the framework.
+Today, nodes are real Chromium pages talking over the native `BroadcastChannel`, driven by Playwright. Several microfrontends on one page cannot be tested yet, but are next on the [roadmap](#roadmap). The app under test does not import the framework.
 
 ## What you get
 
@@ -37,7 +39,7 @@ Nodes are real Chromium pages talking over the native `BroadcastChannel`, driven
 
 ## Getting started
 
-The packages are not on npm yet, so for now you cannot install them in your own app. You can write experiments inside this repository, against the included counter app.
+The packages are not on npm yet, so for now you cannot install them in your own app. You can write experiments inside this repository, against the included example apps.
 
 ### 1. Install and build
 
@@ -155,6 +157,17 @@ Timers and the clock in each page run on virtual time, so debouncing and polling
 - **Timers stop at a limit**, since an app that polls never finishes. A retry after 30 seconds never fires with the default `timers`. The report lists timers that were still waiting, and so does `result.waitingTimers`.
 - **Avoid `page.waitForFunction`.** It relies on the page's own timers and can time out. Use locators such as `getByText('Saved').waitFor()`.
 
+The [shared draft](examples/shared-draft/src/drafts.ts) shows why this matters. Each tab sends its text 300 ms after its writer pauses. In the version that sends the whole text, a line is lost if another tab's text arrives during that pause:
+
+```text
+FAILED  whole draft  seed=1
+  3 nodes, 2 operations, 4 deliveries, 0 drops, 0 duplications, 2 timers fired
+
+  everyLineOnce: a misses "from b", b misses "from b", c misses "from b"
+```
+
+No message was lost, and the test passes if the tabs write in turn. The other version merges lines and sends them again every two seconds, so it survives lost messages too. The [experiments](tests/integration/draft.spec.ts) cover both.
+
 [TIMERS.md](docs/architecture/TIMERS.md) explains the design and its limits.
 
 ### Reading the verdict
@@ -251,11 +264,10 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), is done. Next, in this order:
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), and [virtual timers](docs/architecture/TIMERS.md) are done. Next, in this order:
 
-1. **An example with timers**: a shared draft that saves after a pause.
-2. **Microfrontends** that share one page.
-3. **Shrinking** a failure to its smallest set of faults.
+1. **Microfrontends** that share one page.
+2. **Shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
@@ -267,6 +279,7 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 | `packages/browser` | In-page runtime that intercepts and holds messages |
 | `packages/playwright` | Playwright fixture that runs experiments on real pages |
 | `examples/multi-tab-counter` | Counter app in three variants, two of them broken on purpose |
+| `examples/shared-draft` | Draft that saves after a pause, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
 | `tests/architecture` | Guards for the boundaries between packages |
 | `docs/architecture/evidence` | Throwaway scripts behind the measurements in the docs |

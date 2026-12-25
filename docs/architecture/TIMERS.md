@@ -1,6 +1,6 @@
 # Virtual timers
 
-Status: **approved**. Steps T1 to T3 of the [build order](#7-build-order) are implemented, so timers are controlled in memory and on real pages. An example app is still missing.
+Status: **approved**. All steps of the [build order](#7-build-order) are implemented.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -126,7 +126,7 @@ Each step is one pull request with its own tests.
 | T1. Core. **Done** | Queue entries, clock, end-of-run rule, trace events, waiting timers in the report, timers for in-memory nodes | Property tests hold with timers. Every message is still accounted for, and time never goes backwards |
 | T2. Browser. **Done** | Timers and clock in the page | Parity tests agree with native timers on order, arguments, clearing and nesting |
 | T3. Playwright. **Done** | `fire`, the start date, and virtual time switched on for every page. The old marking of timer callbacks as strays is gone | A debounced app on real tabs gives the same trace in 20 of 20 runs. Measured with three tabs, polling, an animation loop and faults |
-| T4. Example | A shared draft that saves after a pause, in one broken and one correct version | The broken one fails and replays, and the correct one passes |
+| T4. Example. **Done** | A shared draft that saves after a pause, in one broken and one correct version | The broken one fails and replays, and the correct one passes |
 
 The trace hash pinned in `tests/integration/counter.spec.ts` must not change in any step.
 

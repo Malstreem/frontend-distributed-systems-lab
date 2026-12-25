@@ -219,6 +219,12 @@ importers:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)
 
+  examples/shared-draft:
+    devDependencies:
+      vite:
+        specifier: ^8.4.6
+        version: 8.4.6(@types/node@22.20.8)(esbuild@0.28.2)
+
   packages/browser:
     dependencies:
       '@fds/core':
@@ -266,6 +272,9 @@ importers:
       '@fds-examples/multi-tab-counter':
         specifier: workspace:*
         version: link:../../examples/multi-tab-counter
+      '@fds-examples/shared-draft':
+        specifier: workspace:*
+        version: link:../../examples/shared-draft
       '@fds/core':
         specifier: workspace:*
         version: link:../../packages/core
