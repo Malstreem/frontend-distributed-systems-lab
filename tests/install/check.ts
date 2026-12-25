@@ -125,7 +125,7 @@ function followReadme(): void {
   const site = join(folder, 'site');
   cpSync(join(counter, 'dist'), join(site, 'dist'), { recursive: true });
   const server = {
-    command: `npx vite preview "${site}" --port ${PORT} --strictPort`,
+    command: `node node_modules/vite/bin/vite.js preview "${site}" --port ${PORT} --strictPort`,
     cwd: counter,
     url: `http://localhost:${PORT}`,
   };
