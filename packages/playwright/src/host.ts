@@ -1,9 +1,19 @@
-import type { EndpointId, Json, NodeEffects, NodeHost, NodeId, OpOutcome } from '@fds/core';
+import {
+  patternSource,
+  type EndpointId,
+  type Json,
+  type NodeEffects,
+  type NodeHost,
+  type NodeId,
+  type OpOutcome,
+  type UrlPattern,
+} from '@fds/core';
 import {
   BOOT_STEP,
   PROTOCOL_VERSION,
   RUNTIME_GLOBAL,
   type NodeRuntime,
+  type RequestId,
   type RuntimeConfig,
   type TimerId,
 } from '@fds/core/protocol';
@@ -35,7 +45,8 @@ export interface PageHostOptions {
    * What the experiment can do on a page, by name. A thrown error is recorded as a failed
    * operation, and a Playwright timeout as one that may or may not have taken effect.
    *
-   * Timers do not fire during an operation, so it should act and not wait for a delayed result.
+   * Timers do not fire and requests are not answered during an operation, so it should act and
+   * not wait for a delayed result.
    * With `apps`, scripts that it makes the page ask for load right after it.
    */
   readonly operations: Readonly<
@@ -48,10 +59,17 @@ export interface PageHostOptions {
   readonly observe: (page: Page, node: NodeId) => Promise<Json>;
   /**
    * Waits until a freshly loaded page can be used. Default: the `load` event is enough.
-   * Timers do not fire yet, so it must not wait for anything that needs one. With `apps`, each
-   * app has a `ready` of its own instead.
+   * Timers do not fire yet and requests are not answered, so it must not wait for anything that
+   * needs either. With `apps`, each app has a `ready` of its own instead.
    */
   readonly ready?: (page: Page) => Promise<unknown>;
+  readonly network?: {
+    /**
+     * Requests to leave alone, by URL without query, for example a long poll. The app gets their
+     * answers whenever the browser delivers them, so what it does then may be a stray.
+     */
+    readonly uncontrolled?: readonly UrlPattern[];
+  };
   /**
    * What the pages' clock shows when the run starts. The same in every run, so that replays
    * match. Default `2025-01-01T00:00:00Z`.
@@ -88,7 +106,7 @@ const LOAD = 'load';
  * Use a host for one run.
  */
 export function createPageHost(context: BrowserContext, options: PageHostOptions): NodeHost {
-  const { url, apps, events, operations, observe, ready } = options;
+  const { url, apps, events, operations, observe, ready, network } = options;
   const { timeoutMs = 10_000, quietMs = 50 } = options;
   const appConfigs = apps && describeApps(apps);
   if (apps && ready) throw new Error('With apps, give each app its own ready');
@@ -153,6 +171,7 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       apps: configs,
       ...(events?.length && { events: describeEvents(events) }),
       ...(loader && { controlsScripts: true }),
+      network: describeNetwork(network),
       runId,
       arrivalTimeoutMs: timeoutMs,
       startDateMs: startDate.getTime(),
@@ -202,6 +221,18 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
     pageNode.loader!.allow(node);
     await finish(pageNode);
     return command(pageNode, 'endStep', step);
+  };
+
+  /** Runs a command that is a complete step. */
+  const move = async (
+    name: 'fire' | 'send' | 'answer' | 'fail',
+    id: TimerId | RequestId,
+    nowMs: number,
+  ): Promise<NodeEffects> => {
+    const pageNode = find(nodeOf(id));
+    const effects = await command(pageNode, name, ++pageNode.step, id, nowMs);
+    await greet(pageNode);
+    return effects;
   };
 
   return {
@@ -274,17 +305,10 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return effects;
     },
 
-    async fire(timer, nowMs) {
-      const pageNode = find(nodeOf(timer));
-      const effects = await command(pageNode, 'fire', ++pageNode.step, timer, nowMs);
-      await greet(pageNode);
-      return effects;
-    },
-
-    // Pages do not report requests yet, so there are none to send or answer.
-    send: noRequests,
-    answer: noRequests,
-    fail: noRequests,
+    fire: (timer, nowMs) => move('fire', timer, nowMs),
+    send: (request, nowMs) => move('send', request, nowMs),
+    answer: (request, nowMs) => move('answer', request, nowMs),
+    fail: (request, nowMs) => move('fail', request, nowMs),
 
     async discard(to, msgId) {
       await command(find(nodeOf(to)), 'discard', to, msgId);
@@ -314,8 +338,9 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
   };
 }
 
-async function noRequests(): Promise<never> {
-  throw new Error('Requests are not controlled on real pages yet');
+function describeNetwork({ uncontrolled = [] }: NonNullable<PageHostOptions['network']> = {}) {
+  if (uncontrolled.length === 0) return {};
+  return { uncontrolled: uncontrolled.map((url) => `(?:${patternSource(url)})`).join('|') };
 }
 
 async function attempt(work: Promise<unknown>): Promise<OpOutcome> {
@@ -330,7 +355,7 @@ async function attempt(work: Promise<unknown>): Promise<OpOutcome> {
   }
 }
 
-/** Ids of endpoints and timers start with their node. */
-function nodeOf(id: EndpointId | TimerId): NodeId {
+/** Ids of endpoints, timers and requests start with their node. */
+function nodeOf(id: EndpointId | TimerId | RequestId): NodeId {
   return id.slice(0, id.lastIndexOf('/'));
 }

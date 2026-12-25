@@ -131,7 +131,8 @@ Each consumer gets its own stream derived from the seed and a label: `workload`,
 | Internal `MessageChannel` tasks (React's scheduler, for example) | Mostly | A step ends after 10 tasks in a row without activity. A small React app needed 4 |
 | `setTimeout`, `setInterval`, `requestAnimationFrame`, `requestIdleCallback` | Yes | Fired by the coordinator, see [TIMERS.md](TIMERS.md) |
 | `Date`, `performance.now` | Yes | Virtual time |
-| `fetch`, WebSocket, IndexedDB callbacks | No | A stray if they run between steps. During a step they cannot be told apart from it |
+| `fetch`, `XMLHttpRequest` | Yes | Sent and answered by the coordinator, see [FETCH.md](FETCH.md) |
+| WebSocket, `EventSource`, IndexedDB callbacks | No | A stray if they run between steps. During a step they cannot be told apart from it |
 | `Math.random`, `randomUUID` | No | Caught by trace comparison if they affect recorded data |
 | Workers, and channels in iframes | No | Reported as unmanaged |
 
@@ -139,7 +140,7 @@ A **stray** is anything a page does that no step caused: sending, opening or clo
 
 Strays arrive in wall-clock time, so before treating the queue as empty the coordinator waits a short real-time window (50 ms by default) for late ones. It then reads every node's state again, so a late callback that changes state without sending anything is noticed too. Activity after that window is missed.
 
-**Consequence to accept knowingly:** until `fetch` is controlled, apps that load data from a server will often be inconclusive.
+**Consequence to accept knowingly:** apps that rely on a WebSocket or on IndexedDB will often be inconclusive.
 
 ## 8. Experiment lifecycle
 
@@ -307,7 +308,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 |---|---|---|
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
 | In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
-| `BroadcastChannel` shim | 3. Network requests (in progress), then decision replay and shrinking | Inspector, CLI, React helpers |
+| `BroadcastChannel` shim | 3. Network requests (done), then decision replay and shrinking | Inspector, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition | Other ways to join microfrontends, such as Vite federation |
 
 ## 14. Unresolved questions

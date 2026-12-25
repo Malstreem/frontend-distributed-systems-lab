@@ -143,6 +143,7 @@ The [integration suite](tests/integration/counter.spec.ts) has more examples. To
 | `observe` | Reads the state of a page that invariants will see. Must return plain JSON |
 | `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
 | `faults` | Rules applied to each message, in order. `match` limits a rule to a sender (`from`), receiver (`to`) or `channel`, and `window` to a period of virtual time |
+| `network` | Faults for [requests to a server](#apps-that-talk-to-a-server), and URLs to leave alone |
 | `settle` | Once the workload is done, faults stop and this operation runs on every node, `rounds` times. It gives the app a fair chance to recover before `final` invariants are checked |
 | `timers` | How long timers keep firing: `runForMs` after the last operation (default 5,000) and `settleForMs` after settling (default 5,000), in virtual time |
 | `startDate` | What the pages' clock shows at the start. Default 1 January 2025, so that replays match |
@@ -171,6 +172,27 @@ FAILED  whole draft  seed=1
 No message was lost, and the test passes if the tabs write in turn. The other version merges lines and sends them again every two seconds, so it survives lost messages too. The [experiments](tests/integration/draft.spec.ts) cover both.
 
 [TIMERS.md](docs/architecture/TIMERS.md) explains the design and its limits.
+
+### Apps that talk to a server
+
+Requests by `fetch` and `XMLHttpRequest` are controlled without any option. The server can be real or mocked with Playwright's routes in `prepareContext`. Its speed does not matter, because the page holds each answer until its turn comes. `network` adds faults:
+
+```ts
+network: {
+  faults: [
+    { policy: delay({ minMs: 0, maxMs: 400 }) },
+    { policy: drop({ probability: 0.3 }), match: { leg: 'response', url: '**/api/orders' } },
+  ],
+  uncontrolled: ['**/api/long-poll'],
+},
+```
+
+- **`leg`** is `request` or `response`. Losing either gives the app a network error, but after a lost response the server has already acted. An app cannot tell the two apart, which is how orders get placed twice.
+- **An operation cannot wait for an answer**, and neither can `ready`. Let the operation click, and check the result with an invariant.
+- **`uncontrolled`** lists URLs to leave alone, such as a request that stays open until something happens.
+- **The framework does not reset the server** between runs. A mock created in `prepareContext` starts fresh each time.
+
+[FETCH.md](docs/architecture/FETCH.md) explains the design and its limits.
 
 ### Several apps on one page
 
@@ -215,7 +237,7 @@ In the other variant, the catalogue sends its items again when the cart says tha
 
 An unheard event does not fail a run by itself, because some events are optional. Write an invariant for what must hold.
 
-There is one page per run, and `fetch` is not controlled yet. [MICROFRONTENDS.md](docs/architecture/MICROFRONTENDS.md) explains the design and all limits.
+There is one page per run. [MICROFRONTENDS.md](docs/architecture/MICROFRONTENDS.md) explains the design and all limits.
 
 ### Reading the verdict
 
@@ -302,7 +324,7 @@ A counter that shares per-tab counts and resynchronises survives this. The [MVP 
 
 The browser version covers Chromium, pages in one browser context, and `BroadcastChannel` only. It does not control:
 
-- **Network callbacks.** Messages sent from `fetch` callbacks are detected and make a run `inconclusive` by default, except when one happens to run during a step.
+- **Other connections.** WebSocket, `EventSource` and `sendBeacon` are not controlled. Messages sent from their callbacks are detected and make a run `inconclusive` by default, except when one happens to run during a step.
 - **Workers, iframes and shared storage.** Workers, and channels in iframes, are reported but not controlled. Races inside `localStorage` or IndexedDB are not explored.
 - **Reloads.** A page that navigates or reloads during a run ends it as `errored`.
 - **App-level randomness.** `Math.random` and `crypto.randomUUID` are not replaced, but trace comparison shows when they change a run.
@@ -311,9 +333,9 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md) and [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) are done. Next, in this order:
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) and [network requests](docs/architecture/FETCH.md) are done, except for an example with a server. Next, in this order:
 
-1. **[Network requests](docs/architecture/FETCH.md)**, so that a test decides when each answer arrives and which ones get lost. In progress: in-memory nodes support them, Playwright tests do not yet.
+1. **An example with a server:** an order form that tries again after an error, in one broken and one correct version.
 2. **Shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.

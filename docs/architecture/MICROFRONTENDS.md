@@ -133,7 +133,7 @@ Experiments with one app per tab keep working unchanged, and the pinned trace ha
 
 ## 6. Limits of this version
 
-- **`fetch` is still uncontrolled.** This matters more here than for tabs, since most microfrontends load data. Events sent from a `fetch` callback can still make a run `inconclusive`. Holding responses could use the same mechanism as holding scripts, so I suggest it as the feature after this one.
+- **An app's code must not depend on a controlled request to load.** Module Federation can look up its remotes in a manifest that it loads with `fetch`. List such URLs in [`network.uncontrolled`](FETCH.md). Untested.
 - **Apps bundled into one file cannot be told apart** in a production build. Apps that are deployed separately always have files of their own.
 - **One page per run.** Several tabs with several apps each come later.
 - **A wrong `code` pattern gives wrong names.** Two checks help: a pattern that matches no file is an error, and so is a file that matches two apps. A pattern that also matches shared code is not noticed.

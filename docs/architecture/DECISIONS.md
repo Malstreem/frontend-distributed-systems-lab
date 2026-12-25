@@ -144,7 +144,7 @@ The ones that are expensive to reverse are **D1, D2, D5 and D7**.
 
 **Alternatives.** *Warn and pass*: friendlier, but warnings get ignored. *Fail*: blames the app for a framework limitation.
 
-**Trade-offs accepted.** Timer-driven apps were inconclusive until [virtual timers](TIMERS.md) were added. Apps that depend on `fetch` still can be.
+**Trade-offs accepted.** Timer-driven apps were inconclusive until [virtual timers](TIMERS.md) were added. The same went for apps that load data, until [requests](FETCH.md) were controlled.
 
 An experiment can opt out with `allowStrays: true`.
 

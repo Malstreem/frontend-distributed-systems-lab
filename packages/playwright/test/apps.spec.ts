@@ -427,7 +427,6 @@ test.describe('mistakes in the description of apps', () => {
   }
 
   const refused: Record<string, [Partial<PageExperiment>, RegExp]> = {
-    'a rule for requests': [{ network: { faults: [] } }, /do not support the option network yet/],
     'an app that is not a node': [
       { nodes: ['shell', 'cart'] },
       /describes catalogue, which is not/,

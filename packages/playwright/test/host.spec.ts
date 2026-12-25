@@ -188,12 +188,12 @@ test.describe('uncontrolled activity makes a run inconclusive', () => {
   const cases: [string, string, string][] = [
     [
       'a message sent after the step',
-      app(`AbortSignal.timeout(250).onabort = () => channel.postMessage('x')`),
+      app(`document.body.animate([], 250).onfinish = () => channel.postMessage('x')`),
       'a acted outside a controlled step (send)',
     ],
     [
       'state changed after the step',
-      app(`AbortSignal.timeout(250).onabort = () => { output.textContent = 'late'; }`),
+      app(`document.body.animate([], 250).onfinish = () => { output.textContent = 'late'; }`),
       'a changed state outside a controlled step',
     ],
     [
