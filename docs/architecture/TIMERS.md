@@ -1,6 +1,6 @@
 # Virtual timers
 
-Status: **approved**. Step T1 of the [build order](#7-build-order) is implemented, so timers work with in-memory nodes but not yet in real pages.
+Status: **approved**. Steps T1 and T2 of the [build order](#7-build-order) are implemented. Timers work with in-memory nodes, and pages can control theirs, but experiments on real pages do not switch that on yet.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
@@ -60,10 +60,10 @@ sequenceDiagram
 | API | Behaviour |
 |---|---|
 | `setTimeout`, `clearTimeout` | Due after the given delay. After 5 nested timers the minimum is 4 ms, as in browsers, so a zero-delay loop cannot stop time |
-| `setInterval`, `clearInterval` | Set again after each run |
+| `setInterval`, `clearInterval` | Set again just before each run, as Chromium does. The specification says after |
 | `requestAnimationFrame` and its cancel function | Due at the next multiple of 16 ms |
 | `requestIdleCallback` and its cancel function | Due after 1 ms |
-| `Date`, `Date.now`, `performance.now` | Virtual time. `Date` starts at a fixed moment |
+| `Date`, `Date.now`, `performance.now`, `performance.timeOrigin` | Virtual time. `Date` starts at a fixed moment |
 
 ### Contract changes
 
@@ -71,6 +71,7 @@ sequenceDiagram
 |---|---|
 | `NodeAction` | New: `timer-set` (id, delay) and `timer-clear` (id) |
 | `NodeRuntime` | New command `fire`. `beginStep` and `deliver` also receive the current virtual time |
+| `RuntimeConfig` | New `virtualTime`, which holds the start date. Optional until T3 switches it on |
 | `NodeHost` | New `fire`. `invoke` and `deliver` also receive the current virtual time |
 | `Experiment` | New `timers` option, see §5 |
 | `RunResult` | New `waitingTimers`: those that had not fired when the run ended |
@@ -106,6 +107,8 @@ An experiment whose app sets no timers must behave exactly as before.
 ## 6. Limits of this version
 
 - **Not controlled:** `AbortSignal.timeout`, `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
+- **Still showing real time:** `Temporal.Now`, `Intl.DateTimeFormat` without a date, `event.timeStamp`, and the times in performance entries.
+- **Everything in one step happens at the same moment.** A library that compares when an event happened with when its handler was added could be confused. Vue is untested.
 - **`fetch` is still uncontrolled.** Apps that poll a server need network control as well, which is a separate feature.
 - **Timers fire exactly on time.** Real ones run late, and browsers slow them down a lot in hidden tabs. Late timers would make a good fault, once this works.
 - **An operation cannot wait for a timer.** Time stands still during a step, so an operation should act and not wait for a delayed result. The same goes for `ready`.
@@ -119,8 +122,8 @@ Each step is one pull request with its own tests.
 | Step | Contents | Done when |
 |---|---|---|
 | T1. Core. **Done** | Queue entries, clock, end-of-run rule, trace events, waiting timers in the report, timers for in-memory nodes | Property tests hold with timers. Every message is still accounted for, and time never goes backwards |
-| T2. Browser | Timers and clock in the page | Parity tests agree with native timers on order, arguments, clearing and nesting |
-| T3. Playwright | `fire` and the start date | A debounced app on real tabs gives the same trace in 20 of 20 runs |
+| T2. Browser. **Done** | Timers and clock in the page, switched off by default | Parity tests agree with native timers on order, arguments, clearing and nesting |
+| T3. Playwright | `fire`, the start date, and virtual time switched on for every page. The old marking of timer callbacks as strays goes away | A debounced app on real tabs gives the same trace in 20 of 20 runs |
 | T4. Example | A shared draft that saves after a pause, in one broken and one correct version | The broken one fails and replays, and the correct one passes |
 
 The trace hash pinned in `tests/integration/counter.spec.ts` must not change in any step.

@@ -1,0 +1,159 @@
+import type { NodeAction, NodeId, TimerId } from '@fds/core/protocol';
+import { replace } from './replace.js';
+
+const FRAME_MS = 16;
+/** Browsers slow down timers that keep setting each other. Without this, time could stop. */
+const MAX_FAST_NESTING = 5;
+const NESTED_MIN_MS = 4;
+
+/** `setTimeout` and `setInterval` share their handles, the others do not. */
+type Kind = 'timeout' | 'frame' | 'idle';
+
+interface Timer {
+  readonly id: TimerId;
+  /** What the application got back. An interval keeps its handle, but not its id. */
+  readonly handle: number;
+  readonly kind: Kind;
+  readonly callback: () => void;
+  /** How many timers in a row led to this one. */
+  readonly nesting: number;
+  readonly everyMs: number | undefined;
+}
+
+interface TimerContext {
+  readonly node: NodeId;
+  readonly act: (action: NodeAction) => void;
+}
+
+/** Holds the page's timers and its clock. Neither moves unless the coordinator says so. */
+export class Timers {
+  /** Virtual time of the current step, or of the last one. */
+  nowMs = 0;
+
+  readonly #context: TimerContext;
+  readonly #waiting = new Map<TimerId, Timer>();
+  readonly #handles = new Map<number, Timer>();
+  #lastId = 0;
+  #lastHandle = 0;
+  #nesting = 0;
+  readonly #nextTask = new MessageChannel();
+
+  constructor(context: TimerContext) {
+    this.#context = context;
+    this.#nextTask.port1.onmessage = () => (this.#nesting = 0);
+  }
+
+  setTimeout(callback: () => void, delayMs: number): number {
+    return this.#set('timeout', callback, delayMs);
+  }
+
+  setInterval(callback: () => void, everyMs: number): number {
+    return this.#set('timeout', callback, everyMs, { everyMs });
+  }
+
+  requestFrame(callback: () => void): number {
+    return this.#set('frame', callback, FRAME_MS - (this.nowMs % FRAME_MS));
+  }
+
+  requestIdle(callback: () => void): number {
+    return this.#set('idle', callback, 1);
+  }
+
+  clear(kind: Kind, handle: number): void {
+    const timer = this.#handles.get(handle);
+    if (timer?.kind !== kind) return;
+    this.#remove(timer);
+    this.#context.act({ type: 'timer-clear', timer: timer.id });
+  }
+
+  /** Runs a waiting timer. Its errors reach the application the way they normally do. */
+  fire(id: TimerId): void {
+    const timer = this.#waiting.get(id);
+    // Cleared by a stray action the coordinator has not seen yet. The reply reports it.
+    if (!timer) return;
+    const { kind, callback, handle, nesting, everyMs } = timer;
+    this.#remove(timer);
+    // Lasts until the next task, so it covers microtasks. Requested before the callback runs,
+    // because no task the callback starts may come first.
+    this.#nesting = nesting;
+    this.#nextTask.port2.postMessage(null);
+    // Chromium schedules the next run before the callback, unlike the specification.
+    if (everyMs !== undefined) this.#set(kind, callback, everyMs, { everyMs, handle });
+    try {
+      callback();
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  #set(
+    kind: Kind,
+    callback: () => void,
+    requestedMs: number,
+    { handle = ++this.#lastHandle, everyMs }: { handle?: number; everyMs?: number } = {},
+  ): number {
+    const { node, act } = this.#context;
+    const nested = kind === 'timeout' && this.#nesting > MAX_FAST_NESTING;
+    const delayMs = nested ? Math.max(requestedMs, NESTED_MIN_MS) : requestedMs;
+    const id = `${node}/t${++this.#lastId}`;
+    const nesting = kind === 'timeout' ? this.#nesting + 1 : 0;
+    const timer: Timer = { id, handle, kind, callback, nesting, everyMs };
+    this.#waiting.set(id, timer);
+    this.#handles.set(handle, timer);
+    act({ type: 'timer-set', timer: { id, node, delayMs } });
+    return handle;
+  }
+
+  #remove({ id, handle }: Timer): void {
+    this.#waiting.delete(id);
+    this.#handles.delete(handle);
+  }
+}
+
+/** Puts `timers` in place of the window's own. */
+export function installTimers(timers: Timers): void {
+  const { requestAnimationFrame, requestIdleCallback } = window;
+
+  const replaceSetter = (
+    name: 'setTimeout' | 'setInterval',
+    set: (callback: () => void, delayMs: number) => number,
+  ) => {
+    const native = window[name] as unknown as () => number;
+    replace(window, name, (...all: [handler?: unknown, delay?: unknown, ...args: unknown[]]) => {
+      // Fails with the browser's own message.
+      if (all.length === 0) return native.call(window);
+      const [handler, delay, ...args] = all;
+      const callback = toCallback(handler);
+      // The conversion browsers use: whole numbers only, and anything too large wraps around.
+      const delayMs = Math.max(0, (delay as number) | 0);
+      return set(() => callback.apply(window, args), delayMs);
+    });
+  };
+  replaceSetter('setTimeout', (callback, delayMs) => timers.setTimeout(callback, delayMs));
+  replaceSetter('setInterval', (callback, everyMs) => timers.setInterval(callback, everyMs));
+  for (const name of ['clearTimeout', 'clearInterval']) {
+    replace(window, name, (handle: unknown) => timers.clear('timeout', (handle as number) | 0));
+  }
+
+  replace(window, 'requestAnimationFrame', (callback: FrameRequestCallback) => {
+    if (typeof callback !== 'function') return requestAnimationFrame.call(window, callback);
+    return timers.requestFrame(() => callback.call(window, timers.nowMs));
+  });
+  replace(window, 'cancelAnimationFrame', (handle: number) => timers.clear('frame', handle | 0));
+
+  if (!requestIdleCallback) return;
+  const deadline: IdleDeadline = { didTimeout: false, timeRemaining: () => 50 };
+  replace(window, 'requestIdleCallback', (callback: IdleRequestCallback) => {
+    if (typeof callback !== 'function') return requestIdleCallback.call(window, callback);
+    return timers.requestIdle(() => callback.call(window, deadline));
+  });
+  replace(window, 'cancelIdleCallback', (handle: number) => timers.clear('idle', handle | 0));
+}
+
+/** Browsers still accept source code in place of a function. */
+function toCallback(handler: unknown): (this: unknown, ...args: unknown[]) => unknown {
+  if (typeof handler === 'function') return handler as () => unknown;
+  const source = String(handler);
+  const globalEval = eval;
+  return () => globalEval(source) as unknown;
+}

@@ -1,6 +1,9 @@
 import { RUNTIME_GLOBAL, type NodeRuntime, type RuntimeConfig } from '@fds/core/protocol';
 import { createChannelClass } from './channel.js';
+import { installClock } from './clock.js';
+import { replace } from './replace.js';
 import { Runtime } from './runtime.js';
+import { installTimers } from './timers.js';
 
 /**
  * Takes control of this page's messaging. Must run before any application code.
@@ -17,7 +20,12 @@ export function install(config: RuntimeConfig): NodeRuntime {
   replace(window, 'BroadcastChannel', createChannelClass(NativeChannel, runtime));
   reportConstruction(window, 'Worker', 'a Worker', runtime.unmanaged);
   reportConstruction(window, 'SharedWorker', 'a SharedWorker', runtime.unmanaged);
-  markTimers(runtime);
+  if (config.virtualTime) {
+    installTimers(runtime.timers);
+    installClock(() => runtime.timers.nowMs, config.virtualTime.startDateMs);
+  } else {
+    markTimers(runtime);
+  }
 
   window.addEventListener('error', ({ error, message }) =>
     // Failed resource loads also fire `error`, but do not reach window without capture.
@@ -83,15 +91,4 @@ function markTimers({ timerCallback }: Runtime): void {
       ),
     );
   }
-}
-
-/** Keeps the property as the browser defined it, but with another value. */
-function replace(target: Window, name: string, value: unknown): void {
-  const descriptor = Object.getOwnPropertyDescriptor(target, name);
-  Object.defineProperty(target, name, {
-    configurable: true,
-    enumerable: descriptor?.enumerable ?? false,
-    writable: true,
-    value,
-  });
 }

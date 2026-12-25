@@ -2,7 +2,7 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type NodeId = string;
 export type EndpointId = string;
@@ -71,19 +71,37 @@ export interface RuntimeConfig {
   readonly runId: string;
   /** How long a message may take to arrive natively before the run is abandoned. */
   readonly arrivalTimeoutMs: number;
+  /**
+   * Puts timers and the clock under the coordinator's control. Omitted until the Playwright
+   * host can fire timers, see docs/architecture/TIMERS.md.
+   */
+  readonly virtualTime?: {
+    /** What `Date` shows at virtual time 0, in milliseconds since 1970. */
+    readonly startDateMs: number;
+  };
 }
 
 /**
  * Commands a page accepts. A command rejects when the framework lost track of the page,
  * for example after a reload. Application errors are reported as actions instead.
+ *
+ * `nowMs` is the virtual time a step runs at.
  */
 export interface NodeRuntime {
   readonly version: number;
-  beginStep(step: number): void;
+  beginStep(step: number, nowMs: number): void;
   /** Waits until the page is quiet, then closes the step. */
   endStep(step: number): Promise<NodeEffects>;
   /** Dispatches one held message as a complete step. */
-  deliver(step: number, to: EndpointId, msgId: MessageId, keep: boolean): Promise<NodeEffects>;
+  deliver(
+    step: number,
+    to: EndpointId,
+    msgId: MessageId,
+    keep: boolean,
+    nowMs: number,
+  ): Promise<NodeEffects>;
+  /** Runs one waiting timer as a complete step. */
+  fire(step: number, timer: TimerId, nowMs: number): Promise<NodeEffects>;
   discard(to: EndpointId, msgId: MessageId): void;
   /** Reports what happened since the last step. */
   takeActions(): NodeEffects;

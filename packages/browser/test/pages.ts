@@ -64,11 +64,25 @@ export async function step(
   { page, runtime }: Node,
   id: number,
   code: () => unknown,
+  nowMs = 0,
 ): Promise<NodeEffects> {
-  await runtime.beginStep(id);
+  await runtime.beginStep(id, nowMs);
   await page.evaluate(code);
   return runtime.endStep(id);
 }
+
+/** Parity cases run on the browser's own API and on ours, and must log exactly the same. */
+export type Log = (...values: unknown[]) => void;
+export type Cases = Record<string, (log: Log) => unknown>;
+
+export async function runCase(page: Page, code: Cases[string]): Promise<void> {
+  await page.evaluate(
+    `window.logged = []; void (${code.toString()})((...values) => window.logged.push(values));`,
+  );
+}
+
+export const logged = (page: Page) =>
+  page.evaluate(() => (window as unknown as { logged: unknown[] }).logged);
 
 export const test = base;
 export { expect } from '@playwright/test';

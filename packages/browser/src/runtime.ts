@@ -7,8 +7,10 @@ import {
   type NodeEffects,
   type NodeRuntime,
   type RuntimeConfig,
+  type TimerId,
 } from '@fds/core/protocol';
 import type { ChannelContext, Endpoint } from './channel.js';
+import { Timers } from './timers.js';
 
 /**
  * Consecutive tasks without activity before a page counts as quiet. Frameworks split one
@@ -25,6 +27,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
   readonly node: string;
   readonly runId: string;
   readonly endpoints = new Map<EndpointId, Endpoint>();
+  readonly timers = new Timers(this);
 
   readonly #arrivalTimeoutMs: number;
   readonly #setTimeout = window.setTimeout.bind(window);
@@ -37,7 +40,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
   readonly #unmanaged = new Set<string>();
   /** Open from installation, so what a page does while loading belongs to a step. */
   #step: number | null = BOOT_STEP;
-  #timers = 0;
+  #timerCallbacks = 0;
 
   constructor({ node, runId, arrivalTimeoutMs }: RuntimeConfig) {
     this.node = node;
@@ -49,7 +52,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   readonly act = (action: NodeAction): void => {
     this.#actionCount++;
-    const stray = this.#step === null || this.#timers > 0;
+    const stray = this.#step === null || this.#timerCallbacks > 0;
     this.#actions.push(stray ? { ...action, stray } : action);
   };
 
@@ -74,10 +77,10 @@ export class Runtime implements NodeRuntime, ChannelContext {
   };
 
   readonly enterTimer = (): void => {
-    this.#timers++;
+    this.#timerCallbacks++;
     // Microtasks all run before the next task, so this cannot affect unrelated code.
     const leave = (remaining: number): void => {
-      if (remaining === 0) this.#timers--;
+      if (remaining === 0) this.#timerCallbacks--;
       else void Promise.resolve(remaining - 1).then(leave);
     };
     leave(TIMER_MICROTASKS);
@@ -85,9 +88,10 @@ export class Runtime implements NodeRuntime, ChannelContext {
 
   // ---- Commands ---------------------------------------------------------------------
 
-  beginStep(step: number): void {
+  beginStep(step: number, nowMs: number): void {
     this.#requireNoStep();
     this.#step = step;
+    this.timers.nowMs = nowMs;
   }
 
   async endStep(step: number): Promise<NodeEffects> {
@@ -104,6 +108,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
     to: EndpointId,
     msgId: MessageId,
     keep: boolean,
+    nowMs: number,
   ): Promise<NodeEffects> {
     this.#requireNoStep();
     const endpoint = this.endpoints.get(to);
@@ -113,8 +118,14 @@ export class Runtime implements NodeRuntime, ChannelContext {
       endpoint.take(msgId, keep),
       `Message ${msgId} did not arrive at ${to}`,
     );
-    this.beginStep(step);
+    this.beginStep(step, nowMs);
     if (this.endpoints.has(to)) endpoint.dispatch(payload);
+    return this.endStep(step);
+  }
+
+  async fire(step: number, timer: TimerId, nowMs: number): Promise<NodeEffects> {
+    this.beginStep(step, nowMs);
+    this.timers.fire(timer);
     return this.endStep(step);
   }
 

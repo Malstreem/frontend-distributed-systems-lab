@@ -198,6 +198,7 @@ The shim posts on a prefixed channel name (`fds:<runId>:<name>`), so uninstrumen
 |---|---|---|
 | `beginStep` / `endStep` | coordinator → page | `endStep` drains, then returns `NodeEffects` |
 | `deliver` | coordinator → page | Dispatches one held message, drains, returns `NodeEffects` |
+| `fire` | coordinator → page | Runs one waiting timer, drains, returns `NodeEffects`. Not used yet, see [TIMERS.md](TIMERS.md) |
 | `discard` | coordinator → page | Frees held messages that were dropped |
 | `takeActions` | coordinator → page, once nothing is left to run | Returns what happened since the last reply |
 
