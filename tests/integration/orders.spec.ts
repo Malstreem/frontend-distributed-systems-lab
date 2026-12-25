@@ -6,6 +6,7 @@ import {
   formatReport,
   type Invariant,
   type NetworkRule,
+  type PlannedOp,
   type TraceEventType,
 } from '@fds/core';
 import { expect, test, type PageExperiment, type PageRunResult } from '@fds/playwright';
@@ -22,11 +23,15 @@ const oneOrderPerClick: Invariant = {
   check({ states, ops }) {
     const problems = [...states].flatMap(([customer, state]) => {
       const { ordered } = state as unknown as State;
-      return ops
-        .filter(({ node }) => node === customer)
-        .map(({ args }) => ({ item: args, times: ordered.filter((o) => o === args).length }))
-        .filter(({ times }) => times !== 1)
-        .map(({ item, times }) => `${customer} ordered ${item} once, the server has ${times}`);
+      return (
+        ops
+          .filter(({ node, op }) => node === customer && op === 'order')
+          // Nobody can click in a closed tab.
+          .filter(({ outcome }) => outcome.status === 'ok')
+          .map(({ args }) => ({ item: args, times: ordered.filter((o) => o === args).length }))
+          .filter(({ times }) => times !== 1)
+          .map(({ item, times }) => `${customer} ordered ${item} once, the server has ${times}`)
+      );
     });
     return problems.length === 0 ? null : problems.join(', ');
   },
@@ -44,7 +49,7 @@ const everyOrderConfirmed: Invariant = {
 };
 
 function orders(
-  variant: 'resend' | 'keyed',
+  variant: 'resend' | 'keyed' | 'remembered' | 'remembered-key',
   seed: number,
   faults: readonly NetworkRule[],
   overrides: Partial<PageExperiment> = {},
@@ -165,6 +170,94 @@ test.describe('sending an order again with its key', () => {
       expect(dropped).toBeGreaterThan(CHUNK);
     });
   }
+});
+
+/** Ann's tab crashes while the answer to her order is under way, and comes back. */
+const oneCrash = (): PlannedOp[] => [
+  { atMs: 0, node: 'ann', op: 'order', args: 'tea' },
+  { atMs: 300, node: 'ann', op: 'crash' },
+  { atMs: 1000, node: 'ann', op: 'open' },
+];
+const slowAnswer: NetworkRule[] = [
+  { policy: delay({ minMs: 500, maxMs: 500 }), match: { leg: 'response' }, window: during },
+];
+
+/** Both tabs go away soon after an order, each in its own way, and come back. */
+const comingAndGoing: PageExperiment['workload'] = (rng, nodes) =>
+  nodes.flatMap((node, i) => {
+    const [first, second] = i === 0 ? ['tea', 'milk'] : ['bread', 'jam'];
+    const orderMs = rng.int(0, 1000);
+    const leaveMs = orderMs + rng.int(0, 500);
+    const openMs = leaveMs + rng.int(1, 1000);
+    const how = (['close', 'crash', 'reload'] as const)[rng.int(0, 2)]!;
+    return [
+      { atMs: orderMs, node, op: 'order', args: first! },
+      { atMs: leaveMs, node, op: how },
+      ...(how === 'reload' ? [] : [{ atMs: openMs, node, op: 'open' }]),
+      { atMs: openMs + rng.int(0, 1000), node, op: 'order', args: second! },
+    ];
+  });
+
+test.describe('a tab that crashes before the answer comes', () => {
+  for (const [variant, times] of [
+    ['remembered', 2],
+    ['remembered-key', 1],
+  ] as const) {
+    test(`${variant}: the server gets the order ${times} times`, async ({ fds }) => {
+      const result = await fds.run(orders(variant, 1, slowAnswer, { workload: oneCrash }));
+      expect(result.verdict, formatReport(result)).toBe(times === 1 ? 'passed' : 'failed');
+      expect(count(result, 'request.sent')).toBe(2);
+      if (times > 1) {
+        expect(formatReport(result)).toContain('ann ordered tea once, the server has 2');
+      }
+    });
+  }
+
+  test('before the request arrives: a form that forgets loses the order', async ({ fds }) => {
+    const slow: NetworkRule[] = [
+      { policy: delay({ minMs: 500, maxMs: 500 }), match: { leg: 'request' }, window: during },
+    ];
+    const forgotten = await fds.run(orders('keyed', 1, slow, { workload: oneCrash }));
+    expect(formatReport(forgotten)).toContain('ann ordered tea once, the server has 0');
+    for (const variant of ['remembered', 'remembered-key'] as const) {
+      const result = await fds.run(orders(variant, 1, slow, { workload: oneCrash }));
+      expect(result.verdict, formatReport(result)).toBe('passed');
+    }
+  });
+
+  test('does not matter once the order is confirmed', async ({ fds }) => {
+    const result = await fds.run(orders('remembered', 1, [], { workload: oneCrash }));
+    expect(result.verdict, formatReport(result)).toBe('passed');
+    expect(count(result, 'request.sent')).toBe(1);
+  });
+
+  const [SEEDS, CHUNK] = [20, 5];
+  for (let first = 0; first < SEEDS; first += CHUNK) {
+    test(`remembering the key survives everything, seeds ${first} to ${first + CHUNK - 1}`, async ({
+      fds,
+    }) => {
+      for (let seed = first; seed < first + CHUNK; seed++) {
+        const result = await fds.run(
+          orders('remembered-key', seed, everyFault, { workload: comingAndGoing }),
+        );
+        expect(result.verdict, formatReport(result)).toBe('passed');
+        expect(count(result, 'node.closed')).toBe(2);
+      }
+    });
+  }
+
+  test('shrinks to the order, the tab going away and coming back', async ({ fds }) => {
+    const experiment = orders('remembered', 0, everyFault, { workload: comingAndGoing });
+    const { smallest, only } = await fds.shrink(experiment);
+    expect(only.operations.map(({ op }) => op).join()).toMatch(
+      /^order,(reload|(close|crash),open)$/,
+    );
+    expect(formatReport(smallest)).toContain('once, the server has 2');
+    for (let i = 0; i < 4; i++) {
+      const { comparison } = await fds.replay(experiment, smallest.traceFile);
+      expect(comparison, formatComparison(comparison)).toEqual({ identical: true });
+    }
+  });
 });
 
 test('shrinks a failure of the broken form to one lost answer', async ({ fds }) => {

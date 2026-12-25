@@ -33,6 +33,7 @@ Today, nodes are real Chromium pages talking over the native `BroadcastChannel`,
 
 - **Real pages.** Playwright opens one page per tab and performs real clicks. Messages travel over the browser's own `BroadcastChannel`.
 - **Several apps on one page.** The seed decides when each microfrontend loads, and the report shows events that nobody heard.
+- **Tabs that go away.** They close, crash, reload and come back at a moment the seed decides.
 - **Faults**: `delay`, `drop`, `duplicate` and `reorder`, for all messages or only some.
 - **Invariants**: `converged()` and `noUncaughtErrors()`, or your own.
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
@@ -140,7 +141,7 @@ The [integration suite](tests/integration/counter.spec.ts) has more examples. To
 | `url` | Page to open for each node, as text or a function of the node's name |
 | `nodes` | Names of the tabs, or of the apps on one page |
 | `apps`, `events` | Only for [several apps on one page](#several-apps-on-one-page) |
-| `operations` | What can be done on a page, by name, using the normal Playwright API |
+| `operations` | What can be done on a page, by name, using the normal Playwright API. `close`, `crash`, `reload` and `open` are [built in](#tabs-that-close-crash-and-come-back) |
 | `observe` | Reads the state of a page that invariants will see. Must return plain JSON |
 | `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
 | `faults` | Rules applied to each message, in order. `match` limits a rule to a sender (`from`), receiver (`to`) or `channel`, and `window` to a period of virtual time |
@@ -250,6 +251,58 @@ In the other variant, the catalogue sends its items again when the cart says tha
 An unheard event does not fail a run by itself, because some events are optional. Write an invariant for what must hold.
 
 There is one page per run. [MICROFRONTENDS.md](docs/architecture/MICROFRONTENDS.md) explains the design and all limits.
+
+### Tabs that close, crash and come back
+
+Four built-in operations make a tab go away and return at a moment the seed decides:
+
+```ts
+workload: (rng) => {
+  const orderMs = rng.int(0, 1000);
+  const crashMs = orderMs + rng.int(0, 500); // aim at the moment that matters
+  return [
+    { atMs: orderMs, node: 'ann', op: 'order', args: 'tea' },
+    { atMs: crashMs, node: 'ann', op: 'crash' },
+    { atMs: crashMs + 1000, node: 'ann', op: 'open' },
+  ];
+},
+```
+
+| Operation | The app gets `pagehide` | `localStorage` | `sessionStorage` |
+|---|---|---|---|
+| `close` | Yes | Kept | Lost |
+| `crash` | No | Kept | Lost |
+| `reload` | Yes | Kept | Kept |
+
+- **`open`** brings a closed tab back. If it is the first of these operations for a node, the tab starts closed and joins late.
+- **A closed tab is missing from `states`**, and operations on it fail without ending the run. In invariants, count only operations with `outcome.status === 'ok'`. Otherwise shrinking can leave you with a click in a closed tab instead of your bug.
+- **Closed tabs stay closed** at the end. If an invariant needs the tab, add an `open`.
+- **To cut a tab off** from the others without closing it, use `faults: [...isolate('ann', { fromMs: 1000, untilMs: 3000 })]`.
+- These operations do not work with `apps`.
+
+The [order form](examples/order-form/src/orders.ts) can also remember unfinished orders and send them again when it opens. If it does not remember their keys, the server takes them for new ones:
+
+```text
+FAILED  remembered orders  seed=0
+  2 nodes, 3 operations, 0 deliveries, 0 drops, 0 duplications, 1 timers fired, 2 requests (0 lost)
+
+  Shrunk in 25 runs: operations 8 → 3, faults 15 → 1.
+  Operations: 293ms ann order "tea", 688ms ann close, 1515ms ann open
+  Faults:     network/0:delay/ann/response/0
+
+  oneOrderPerClick: ann ordered tea once, the server has 2
+```
+
+With random delays and losses, and both tabs going away soon after an order, this many of 100 seeds failed:
+
+| Version | Failed |
+|---|---|
+| `resend`: sends again, without a key | 98 |
+| `keyed`: with a key, but forgets the order when the tab goes away | 96 |
+| `remembered`: remembers the order, but not its key | 34 |
+| `remembered-key`: remembers both | 0 |
+
+The [experiments](tests/integration/orders.spec.ts) cover all four. [CRASHES.md](docs/architecture/CRASHES.md) explains the design and its limits.
 
 ### Reading the verdict
 
@@ -374,16 +427,16 @@ The browser version covers Chromium, pages in one browser context, and `Broadcas
 
 - **Other connections.** WebSocket, `EventSource` and `sendBeacon` are not controlled. Messages sent from their callbacks are detected and make a run `inconclusive` by default, except when one happens to run during a step.
 - **Workers, iframes and shared storage.** Workers, and channels in iframes, are reported but not controlled. Races inside `localStorage` or IndexedDB are not explored.
-- **Pages that leave by themselves.** A page that navigates or reloads on its own ends the run as `errored`. The built-in operations `close`, `crash`, `reload` and `open` [can do it at a chosen moment](docs/architecture/CRASHES.md).
+- **Pages that leave by themselves.** A page that navigates or reloads on its own ends the run as `errored`. The built-in operations `close`, `crash`, `reload` and `open` [can do it at a chosen moment](#tabs-that-close-crash-and-come-back).
 - **App-level randomness.** `Math.random` and `crypto.randomUUID` are not replaced, but trace comparison shows when they change a run.
 
 The in-memory host tests logic, not browsers. It does not replace tests on real pages.
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md), [network requests](docs/architecture/FETCH.md) and [shrinking](docs/architecture/SHRINKING.md) are done.
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md), [network requests](docs/architecture/FETCH.md), [shrinking](docs/architecture/SHRINKING.md) and [tabs that go away](docs/architecture/CRASHES.md) are done.
 
-Next come [tabs that close, crash and come back](docs/architecture/CRASHES.md). The operations work, an example is still missing. See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
+See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
 ## Repository layout
 
@@ -394,7 +447,7 @@ Next come [tabs that close, crash and come back](docs/architecture/CRASHES.md). 
 | `packages/playwright` | Playwright fixture that runs experiments on real pages |
 | `examples/multi-tab-counter` | Counter app in three variants, two of them broken on purpose |
 | `examples/shared-draft` | Draft that saves after a pause, in one broken and one correct version |
-| `examples/order-form` | Order form that tries again without an answer, in one broken and one correct version |
+| `examples/order-form` | Order form that tries again without an answer, even after a crash, in four versions, one of them correct in every case |
 | `examples/federated-shop` | Shop made of three apps on one page, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
 | `tests/architecture` | Guards for the boundaries between packages |
