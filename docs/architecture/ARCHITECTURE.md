@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers) and [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page, in progress).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers) and [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page).
 
 ## 1. Summary
 

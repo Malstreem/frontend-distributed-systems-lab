@@ -1,11 +1,11 @@
 # Microfrontends on one page
 
-Status: **approved**. Steps F1 and F2 of the [build order](#7-build-order) are implemented. In-memory nodes can share a page, and a page can tell its apps apart, but experiments on real pages do not use that yet.
+Status: **approved**. Steps F1 to F3 of the [build order](#7-build-order) are implemented, so experiments can run several apps on one real page. The example shop (F4) is still to come.
 Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
 
 ## 1. The problem
 
-Several apps, built and deployed separately, share one page and talk to each other. On real pages the framework still treats a page as a single node, so it can test tabs but not these apps.
+Several apps, built and deployed separately, share one page and talk to each other. A framework that treats a page as a single node can test tabs but not these apps.
 
 They fail differently from tabs. An event on `window` cannot be lost, reordered or delayed: `dispatchEvent` calls every listener before it returns. What varies in real life is **when each app is there to listen**:
 
@@ -26,6 +26,7 @@ From [`evidence/microfrontends/`](evidence/microfrontends/probe.mjs), on one Win
 | Does load order vary by itself? | With up to 15 ms of random network delay, the cart loaded first in 15 of 30 runs | An ordinary test may see either |
 | Can we decide it? | Yes. With each app's script held back and released in turn, 30 of 30 runs loaded in the order asked | Loading can be a step like any other |
 | Does it matter? | One click that sends five events: 5 items if the cart loads first, 0 if it loads second, in 10 of 10 runs each | The bug appears on demand, without injected faults |
+| Is it enough to hold each app's own code? | No. Browsers fetch several scripts at once, and in the Module Federation sample their order still varied: one seed gave three different traces in 10 runs. With scripts loaded one by one, 40 of 40 runs were identical, 20 for each build | Every script waits for its turn |
 | Can all files of an app be held? | No. In Module Federation neither app started, because they wait for each other's shared code | Hold only the app's own code |
 | Can we tell which app is acting? | Yes, from the call stack: in handlers, effects, timers, and after `await` and `fetch` | Apps need no changes |
 | Is an app's folder enough to recognise it? | No. The shared library came from the catalogue's folder, so a call by the cart was blamed on the catalogue. Matching only own code was right in all 9 cases, in production and development builds | The test names each app's own code |
@@ -105,7 +106,8 @@ The state of an app that has not loaded yet is `null`, so invariants must expect
 
 ## 5. How it works
 
-- **Loading.** The Playwright host holds requests that match `code`. The `load` step lets them through and ends once they have arrived, `ready` has resolved and the page is quiet. If the page asks for an app only later, for example after navigation, `load` means "allowed from now on", and the step that asks waits for the app.
+- **Loading.** The Playwright host holds every script request. Whenever the page is quiet, it asks the host for more (`/__fds/load`), and the host lets one script through: the first one requested whose app may load. A step ends when nothing is left to let through.
+- **`load`** allows an app's own code from then on. The step ends once that code has run and `ready` has resolved. If the page asks for the app only later, for example when the user opens a view, the step that asks loads it.
 - **Steps belong to a page, actions to an app.** While a listener of the cart runs, the catalogue's step is still open. The trace says who did what. One step at a time still holds.
 - **Listeners** are wrapped to learn who added them and when they run. Adding, removing, `once`, `signal` and `capture` must behave as in the browser, which parity tests check, as they do for timers.
 - **Timers, channels and errors** get their node from the call stack as well.
@@ -119,12 +121,13 @@ The state of an app that has not loaded yet is `null`, so invariants must expect
 | Where | Change |
 |---|---|
 | `NodeAction` | New: `event`, `event-received` (once for each listener) and `listen`. `within` names the event whose listener acted |
-| `RuntimeConfig` | `node` becomes `apps`, a list of nodes with their `code`. New `events` |
+| `RuntimeConfig` | `node` becomes `apps`, a list of nodes with their `code`. New `events` and `controlsScripts` |
+| `NodeRuntime` | New `settle()`, which waits until the page is quiet and has loaded what it may |
 | `NodeHost` | New `sharing(node)`: the nodes whose state a step may change. `start` learns whether the workload loads the node later |
-| `PageHostOptions` | New `apps` and `events`. `observe` also receives the node |
+| `PageHostOptions` | New `apps` and `events`. `observe` and `operations` also receive the node |
 | Trace | New events `event.sent`, `event.received`, `listener.added`. Loading needs none, since it is an operation |
 | `RunResult` | New `unheardEvents`, listed in the report. They do not change the verdict, because some events are optional |
-| `PROTOCOL_VERSION` | 3 |
+| `PROTOCOL_VERSION` | 4 |
 
 Experiments with one app per tab keep working unchanged, and the pinned trace hash must stay the same.
 
@@ -133,8 +136,10 @@ Experiments with one app per tab keep working unchanged, and the pinned trace ha
 - **`fetch` is still uncontrolled.** This matters more here than for tabs, since most microfrontends load data. Events sent from a `fetch` callback can still make a run `inconclusive`. Holding responses could use the same mechanism as holding scripts, so I suggest it as the feature after this one.
 - **Apps bundled into one file cannot be told apart** in a production build. Apps that are deployed separately always have files of their own.
 - **One page per run.** Several tabs with several apps each come later.
-- **A wrong `code` pattern gives wrong names.** Three checks help: a pattern that matches no file is an error, a file that matches two apps is an error, and the report names files whose code ran on behalf of several apps.
-- **Preloaded scripts and service workers** can bring in code without a request we see. Untested.
+- **A wrong `code` pattern gives wrong names.** Two checks help: a pattern that matches no file is an error, and so is a file that matches two apps. A pattern that also matches shared code is not noticed.
+- **An operation cannot wait for code that it makes the page load.** Scripts load once the operation is over. Let it click, and use the new view in a later operation.
+- **A strict content security policy** must allow `connect-src 'self'`, because the page asks the host for its scripts. Otherwise the run is `errored`, and the message says why.
+- **Service workers** can bring in code without a request we see. Untested. Preloaded scripts are held like others.
 - **Frameworks other than webpack's Module Federation** (single-spa, import maps, Vite) should work, since only file names matter. Only plain ES modules and webpack were tried.
 - **Firefox and WebKit** write call stacks differently. Untested, like the rest of the framework there.
 
@@ -146,7 +151,7 @@ Each step is one pull request with its own tests.
 |---|---|---|
 | F1. Core. **Done** | Nodes that share a page, `load`, the new trace events, unheard events in the report, all with in-memory nodes | Property tests hold with shared pages. Old experiments give the same traces |
 | F2. Browser. **Done** | Finding the app from the call stack, recording events and listeners | Parity tests agree with native events. Attribution is right for every case in §2 |
-| F3. Playwright | `apps`, `code`, holding and releasing scripts, `ready` | One seed gives the same trace in 20 of 20 runs on a Module Federation page |
+| F3. Playwright. **Done** | `apps`, `code`, holding and releasing scripts, `ready` | One seed gives the same trace in 20 of 20 runs on a Module Federation page |
 | F4. Example | A small shop built with Module Federation, in one broken and one correct version | The broken one fails and replays, and the correct one passes for every load order |
 
 ## 8. Decisions made
