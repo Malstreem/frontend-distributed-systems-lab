@@ -374,7 +374,7 @@ The browser version covers Chromium, pages in one browser context, and `Broadcas
 
 - **Other connections.** WebSocket, `EventSource` and `sendBeacon` are not controlled. Messages sent from their callbacks are detected and make a run `inconclusive` by default, except when one happens to run during a step.
 - **Workers, iframes and shared storage.** Workers, and channels in iframes, are reported but not controlled. Races inside `localStorage` or IndexedDB are not explored.
-- **Reloads.** A page that navigates or reloads during a run ends it as `errored`.
+- **Pages that leave by themselves.** A page that navigates or reloads on its own ends the run as `errored`. The built-in operations `close`, `crash`, `reload` and `open` [can do it at a chosen moment](docs/architecture/CRASHES.md).
 - **App-level randomness.** `Math.random` and `crypto.randomUUID` are not replaced, but trace comparison shows when they change a run.
 
 The in-memory host tests logic, not browsers. It does not replace tests on real pages.
@@ -383,7 +383,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md), [microfrontends on one page](docs/architecture/MICROFRONTENDS.md), [network requests](docs/architecture/FETCH.md) and [shrinking](docs/architecture/SHRINKING.md) are done.
 
-Next come [tabs that close, crash and come back](docs/architecture/CRASHES.md). In progress: it works for in-memory nodes, real pages do not support it yet. See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
+Next come [tabs that close, crash and come back](docs/architecture/CRASHES.md). The operations work, an example is still missing. See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
 ## Repository layout
 
