@@ -39,7 +39,8 @@ export const test = base.extend<{ fds: Fds }>({
     let runs = 0;
 
     const run = async (experiment: PageExperiment): Promise<PageRunResult> => {
-      const { apps, nodes } = experiment;
+      const { apps, nodes, network } = experiment;
+      if (network) throw new Error('Real pages do not support the option network yet');
       const extra = Object.keys(apps ?? {}).find((node) => !nodes.includes(node));
       if (extra !== undefined) throw new Error(`apps describes ${extra}, which is not a node`);
 

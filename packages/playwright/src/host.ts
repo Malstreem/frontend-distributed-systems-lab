@@ -281,6 +281,11 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return effects;
     },
 
+    // Pages do not report requests yet, so there are none to send or answer.
+    send: noRequests,
+    answer: noRequests,
+    fail: noRequests,
+
     async discard(to, msgId) {
       await command(find(nodeOf(to)), 'discard', to, msgId);
     },
@@ -307,6 +312,10 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return effects.flat() satisfies NodeEffects;
     },
   };
+}
+
+async function noRequests(): Promise<never> {
+  throw new Error('Requests are not controlled on real pages yet');
 }
 
 async function attempt(work: Promise<unknown>): Promise<OpOutcome> {

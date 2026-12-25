@@ -427,6 +427,7 @@ test.describe('mistakes in the description of apps', () => {
   }
 
   const refused: Record<string, [Partial<PageExperiment>, RegExp]> = {
+    'a rule for requests': [{ network: { faults: [] } }, /do not support the option network yet/],
     'an app that is not a node': [
       { nodes: ['shell', 'cart'] },
       /describes catalogue, which is not/,
@@ -442,7 +443,7 @@ test.describe('mistakes in the description of apps', () => {
     ],
     'a pattern with flags': [
       { apps: { ...shop().apps, cart: { code: /cart/i } } },
-      /code of cart cannot use flags: \/cart\/i/,
+      /URL pattern cannot use flags: \/cart\/i/,
     ],
   };
   for (const [name, [overrides, problem]] of Object.entries(refused)) {

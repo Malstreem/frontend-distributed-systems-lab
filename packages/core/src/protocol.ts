@@ -2,13 +2,14 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type NodeId = string;
 export type EndpointId = string;
 export type MessageId = string;
 export type TimerId = string;
 export type EventId = string;
+export type RequestId = string;
 
 export type Json =
   null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -43,6 +44,14 @@ export interface EventRecord {
   readonly preview: Json;
 }
 
+/** An HTTP request that a node wants to send. It waits until the coordinator lets it go. */
+export interface RequestRecord {
+  readonly id: RequestId;
+  readonly node: NodeId;
+  readonly method: string;
+  readonly url: string;
+}
+
 export type NodeAction = {
   /** The action did not result from the step being run, so its timing is uncontrolled. */
   readonly stray?: boolean;
@@ -59,6 +68,18 @@ export type NodeAction = {
   /** A listener starts to run. Reported once for each listener. */
   | { readonly type: 'event-received'; readonly event: EventId; readonly node: NodeId }
   | { readonly type: 'listen'; readonly node: NodeId; readonly name: string }
+  | { readonly type: 'request'; readonly request: RequestRecord }
+  /**
+   * The server has answered, and the app does not know yet. The status is null if there is no
+   * answer, for example because the server could not be reached.
+   */
+  | {
+      readonly type: 'request-handled';
+      readonly request: RequestId;
+      readonly status: number | null;
+    }
+  /** Reported only for a request that the app was still waiting for. */
+  | { readonly type: 'request-abort'; readonly request: RequestId }
   /** An uncaught application error. */
   | { readonly type: 'error'; readonly node: NodeId; readonly message: string }
   /** Something the framework can see but not control, such as a worker. */

@@ -8,6 +8,7 @@ import type {
   NodeAction,
   NodeEffects,
   NodeId,
+  RequestId,
   TimerId,
 } from './protocol.js';
 import type { NodeHost, TransportGuarantees } from './types.js';
@@ -23,6 +24,23 @@ export interface MemoryTimer {
   clear(): void;
 }
 
+export interface MemoryRequest {
+  readonly url: string;
+  /** Default `GET`. */
+  readonly method?: string;
+  readonly body?: Json;
+}
+
+export interface MemoryAnswer {
+  readonly status: number;
+  readonly body?: Json;
+}
+
+export interface MemoryPendingRequest {
+  /** Neither callback runs any more. Does nothing once one of them has. */
+  abort(): void;
+}
+
 export interface MemoryNodeContext {
   readonly node: NodeId;
   open(channel: string, onMessage: (message: Json) => void): MemoryChannel;
@@ -33,7 +51,13 @@ export interface MemoryNodeContext {
   emit(name: string, detail?: Json): void;
   /** Returns a function that stops listening. */
   listen(name: string, listener: (detail: Json) => void): () => void;
-  /** Runs work outside any step, the way a network callback would. */
+  /** Like `fetch`: an error status is an answer too, only a broken connection is an error. */
+  request(
+    request: MemoryRequest,
+    onAnswer: (answer: MemoryAnswer) => void,
+    onError?: () => void,
+  ): MemoryPendingRequest;
+  /** Runs work outside any step, as a source that is not controlled would. */
   defer(work: () => void): void;
 }
 
@@ -53,10 +77,22 @@ interface Listener {
   readonly run: (detail: Json) => void;
 }
 
+interface OpenRequest {
+  readonly node: NodeId;
+  readonly request: MemoryRequest;
+  readonly onAnswer: (answer: MemoryAnswer) => void;
+  readonly onError: () => void;
+  answer?: MemoryAnswer;
+}
+
 interface Endpoint extends EndpointRecord {
   readonly onMessage: (message: Json) => void;
   readonly inbox: Map<MessageId, Json>;
 }
+
+const unhandled = (): void => {
+  throw new Error('Nothing handles the failed request');
+};
 
 /**
  * Runs nodes in this process, with `BroadcastChannel` semantics. For testing application
@@ -68,14 +104,17 @@ export function createMemoryHost(
   options: {
     /** All nodes are apps on one page: they hear each other's events and can `load` later. */
     readonly sharedPage?: boolean;
+    /** Answers requests. Without it, the server cannot be reached. */
+    readonly server?: (request: MemoryRequest, nowMs: number) => MemoryAnswer;
   } = {},
 ): MemoryHost {
-  const { sharedPage = false } = options;
+  const { sharedPage = false, server } = options;
   const started: NodeId[] = [];
   const apps = new Map<NodeId, MemoryApp>();
   const endpoints = new Map<EndpointId, Endpoint>();
   const counters = new Map<string, number>();
   const timers = new Map<TimerId, { readonly node: NodeId; readonly work: () => void }>();
+  const requests = new Map<RequestId, OpenRequest>();
   const listeners = new Set<Listener>();
   const deferred: (() => void)[] = [];
   let now = 0;
@@ -142,6 +181,29 @@ export function createMemoryHost(
     };
   };
 
+  const sendRequest = (
+    node: NodeId,
+    request: MemoryRequest,
+    onAnswer: OpenRequest['onAnswer'],
+    onError: OpenRequest['onError'],
+  ): MemoryPendingRequest => {
+    const id = nextId(`${node}/r`);
+    const { method = 'GET', url, body = null } = request;
+    requests.set(id, { node, request: { method, url, body: snapshot(body) }, onAnswer, onError });
+    act({ type: 'request', request: { id, node, method, url } });
+    return {
+      abort() {
+        if (requests.delete(id)) act({ type: 'request-abort', request: id });
+      },
+    };
+  };
+
+  const openRequest = (id: RequestId): OpenRequest => {
+    const request = requests.get(id);
+    if (!request) throw new Error(`${id} is not waiting`);
+    return request;
+  };
+
   const onPageOf = (node: NodeId): readonly NodeId[] => (sharedPage ? started : [node]);
 
   const emit = (node: NodeId, name: string, detail: Json): void => {
@@ -179,6 +241,8 @@ export function createMemoryHost(
       setTimer: (work, delayMs) => setTimer(node, work, delayMs),
       emit: (name, detail = null) => emit(node, name, detail),
       listen: (name, listener) => listen(node, name, listener),
+      request: (request, onAnswer, onError = unhandled) =>
+        sendRequest(node, request, onAnswer, onError),
       defer: (work) => deferred.push(work),
     };
     apps.set(node, createApp(context));
@@ -246,6 +310,28 @@ export function createMemoryHost(
       const { effects, error } = step(timer.work);
       return [...effects, ...uncaught(timer.node, error)];
     },
+    async send(id, nowMs) {
+      now = nowMs;
+      const request = openRequest(id);
+      const answer = server?.(request.request, nowMs);
+      if (answer) request.answer = snapshot(answer) as unknown as MemoryAnswer;
+      return [{ type: 'request-handled', request: id, status: answer?.status ?? null }];
+    },
+    async answer(id, nowMs) {
+      now = nowMs;
+      const { node, answer, onAnswer } = openRequest(id);
+      if (!answer) throw new Error(`${id} has no answer yet`);
+      requests.delete(id);
+      const { effects, error } = step(() => onAnswer(answer));
+      return [...effects, ...uncaught(node, error)];
+    },
+    async fail(id, nowMs) {
+      now = nowMs;
+      const { node, onError } = openRequest(id);
+      requests.delete(id);
+      const { effects, error } = step(onError);
+      return [...effects, ...uncaught(node, error)];
+    },
     async discard(to, msgId) {
       held(to, msgId).endpoint.inbox.delete(msgId);
     },
@@ -259,6 +345,7 @@ export function createMemoryHost(
       }
       for (const listener of [...listeners]) if (listener.node === node) listeners.delete(listener);
       for (const [id, timer] of [...timers]) if (timer.node === node) timers.delete(id);
+      for (const [id, request] of [...requests]) if (request.node === node) requests.delete(id);
     },
     async quiet() {
       const { effects } = step(() => {
