@@ -171,6 +171,19 @@ export function installTimers(timers: Timers): void {
   replace(window, 'cancelIdleCallback', (handle: number) => timers.clear('idle', handle | 0));
 }
 
+/** Limits requests in virtual time. Only of use if requests are controlled too. */
+export function installSignalTimeout(timers: Timers): void {
+  const nativeTimeout = AbortSignal.timeout;
+  replace(AbortSignal, 'timeout', (delayMs: number) => {
+    // Checks the delay, and fails with the browser's own message.
+    nativeTimeout.call(AbortSignal, delayMs);
+    const controller = new AbortController();
+    const reason = () => new DOMException('signal timed out', 'TimeoutError');
+    timers.setTimeout(() => controller.abort(reason()), Math.trunc(delayMs));
+    return controller.signal;
+  });
+}
+
 /** Browsers still accept source code in place of a function. */
 function toCallback(handler: unknown): (this: unknown, ...args: unknown[]) => unknown {
   if (typeof handler === 'function') return handler as () => unknown;

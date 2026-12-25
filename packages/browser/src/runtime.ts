@@ -8,11 +8,13 @@ import {
   type NodeAction,
   type NodeEffects,
   type NodeRuntime,
+  type RequestId,
   type RuntimeConfig,
   type TimerId,
 } from '@fds/core/protocol';
 import { Apps } from './apps.js';
 import type { ChannelContext, Endpoint } from './channel.js';
+import { Requests } from './requests.js';
 import { Timers } from './timers.js';
 
 /**
@@ -29,6 +31,7 @@ export class Runtime implements NodeRuntime, ChannelContext {
   readonly runId: string;
   readonly endpoints = new Map<EndpointId, Endpoint>();
   readonly timers = new Timers(this);
+  readonly requests: Requests;
 
   /** For error messages. */
   readonly #name: string;
@@ -47,12 +50,14 @@ export class Runtime implements NodeRuntime, ChannelContext {
   /** Open from installation, so what a page does while loading belongs to a step. */
   #step: number | null = BOOT_STEP;
 
-  constructor({ apps, runId, arrivalTimeoutMs, controlsScripts = false }: RuntimeConfig) {
+  constructor(config: RuntimeConfig) {
+    const { apps, runId, arrivalTimeoutMs, controlsScripts = false, network } = config;
     this.apps = new Apps(apps);
     this.#name = apps.map(({ node }) => node).join(', ');
     this.runId = runId;
     this.#arrivalTimeoutMs = arrivalTimeoutMs;
     this.#controlsScripts = controlsScripts;
+    this.requests = new Requests(this, network?.uncontrolled);
   }
 
   // ---- Reported by the page ---------------------------------------------------------
@@ -134,6 +139,35 @@ export class Runtime implements NodeRuntime, ChannelContext {
     return this.endStep(step);
   }
 
+  async send(step: number, id: RequestId, nowMs: number): Promise<NodeEffects> {
+    this.#requireNoStep();
+    const request = this.requests.get(id);
+    // Aborted by a stray action the coordinator has not seen yet. This reply reports it.
+    if (!request) return this.takeActions();
+    const { status, isStream } = await this.#withTimeout(
+      request.send(),
+      `${request.name} was not answered completely`,
+    );
+    this.beginStep(step, nowMs);
+    if (this.requests.get(id)) {
+      this.act({ type: 'request-handled', request: id, status });
+      if (isStream) this.unmanaged('a stream of events from a server', request.node);
+    }
+    return this.endStep(step);
+  }
+
+  answer(step: number, id: RequestId, nowMs: number): Promise<NodeEffects> {
+    this.beginStep(step, nowMs);
+    this.requests.finish(id, 'answer');
+    return this.endStep(step);
+  }
+
+  fail(step: number, id: RequestId, nowMs: number): Promise<NodeEffects> {
+    this.beginStep(step, nowMs);
+    this.requests.finish(id, 'fail');
+    return this.endStep(step);
+  }
+
   discard(to: EndpointId, msgId: MessageId): void {
     this.endpoints.get(to)?.discard(msgId);
   }
@@ -176,8 +210,9 @@ export class Runtime implements NodeRuntime, ChannelContext {
         await this.#withTimeout(endpoint.connected, `${endpoint.id} did not connect`);
         connected.add(endpoint);
       }
+      const wasReading = await this.requests.localRead();
       await this.#nextTask();
-      quiet = this.#actionCount === seen ? quiet + 1 : 0;
+      quiet = this.#actionCount === seen && !wasReading ? quiet + 1 : 0;
       seen = this.#actionCount;
     }
   }

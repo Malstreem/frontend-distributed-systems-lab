@@ -108,7 +108,7 @@ An experiment whose app sets no timers must behave exactly as before.
 
 ## 6. Limits of this version
 
-- **Not controlled:** `AbortSignal.timeout`, `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
+- **Not controlled:** `AbortSignal.timeout` (unless [requests are controlled](FETCH.md)), `scheduler.postTask` with a delay, CSS and Web Animations events, and timers in workers and iframes. What they do between steps is reported as a stray, as today.
 - **Still showing real time:** `Temporal.Now`, `Intl.DateTimeFormat` without a date, `event.timeStamp`, and the times in performance entries.
 - **Everything in one step happens at the same moment.** Vue needed the rule in §4 to work across steps. Within one step, a handler added and used at once could still be ignored.
 - **`fetch` is still uncontrolled.** Apps that poll a server need network control as well, which is a separate feature.
