@@ -13,6 +13,8 @@
     "test": "pnpm -r test",
     "lint": "eslint .",
     "check:architecture": "eslint . && pnpm --filter @frontquake-tests/architecture test",
+    "check:docs": "pnpm --filter @frontquake-tests/docs test",
+    "check:install": "pnpm --filter @frontquake-tests/install check",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

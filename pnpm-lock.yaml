@@ -301,6 +301,14 @@ importers:
 
   tests/architecture: {}
 
+  tests/docs: {}
+
+  tests/install:
+    devDependencies:
+      '@frontquake-examples/multi-tab-counter':
+        specifier: workspace:*
+        version: link:../../examples/multi-tab-counter
+
   tests/integration:
     devDependencies:
       '@frontquake-examples/federated-shop':
