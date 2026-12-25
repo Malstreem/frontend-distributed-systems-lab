@@ -77,7 +77,7 @@ flowchart TD
 
 **Circular dependencies.** None as drawn. The likely routes to one are `core` importing browser types for the protocol (prevented because `core` owns the protocol) and `browser` importing test helpers from `playwright` (prevented by lint).
 
-**Enforcement.** Every rule a tool can check is checked in CI:
+**Enforcement.** Every rule a tool can check is checked in CI, by the job `architecture`:
 
 | Rule | Guard |
 |---|---|
@@ -87,7 +87,7 @@ flowchart TD
 | No dynamic imports in packages, which would avoid the import rules | ESLint |
 | No new package or runtime dependency without a decision | `tests/architecture` |
 
-`tests/architecture` also breaks each lint rule on purpose, so a rule that stops matching fails the build. Run it with `pnpm check:architecture`.
+`tests/architecture` also breaks each lint rule on purpose, so a rule that stops matching fails the build. `pnpm check:architecture` runs the lint rules and these tests. The compiler settings are checked by `pnpm typecheck`.
 
 That only `core` contains fault and scheduling logic cannot be checked fully by a tool. Reviewers need to watch for it.
 

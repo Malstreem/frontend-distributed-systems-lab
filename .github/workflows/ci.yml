@@ -13,6 +13,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  architecture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check imports, dependencies and the rules themselves
+        run: pnpm check:architecture
+      # Packages read each other's types from their build output.
+      - run: pnpm --filter "./packages/*" build
+      - name: Check that packages use only the APIs they may
+        run: pnpm --filter "./packages/*" typecheck
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -32,8 +50,6 @@ jobs:
         working-directory: tests/integration
       - run: pnpm format:check
       - run: pnpm lint
-      - name: Check architecture boundaries
-        run: pnpm check:architecture
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
