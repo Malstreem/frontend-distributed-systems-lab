@@ -39,6 +39,10 @@ export const test = base.extend<{ fds: Fds }>({
     let runs = 0;
 
     const run = async (experiment: PageExperiment): Promise<PageRunResult> => {
+      const { apps, nodes } = experiment;
+      const extra = Object.keys(apps ?? {}).find((node) => !nodes.includes(node));
+      if (extra !== undefined) throw new Error(`apps describes ${extra}, which is not a node`);
+
       // Storage left by an earlier run would make results depend on what ran before.
       const context = await browser.newContext();
       let result: RunResult;
@@ -51,8 +55,9 @@ export const test = base.extend<{ fds: Fds }>({
       const name = experiment.name.replace(/[^\w-]+/g, '-');
       const traceFile = testInfo.outputPath(`${++runs}-${name}-${experiment.seed}.jsonl`);
       await writeFile(traceFile, serializeTrace(result.trace));
-      // A pass says nothing about timers that never fired, so mention them.
-      if (result.verdict !== 'passed' || result.waitingTimers.length > 0) {
+      // A pass says nothing about what never fired or was never heard, so mention it.
+      const { verdict, waitingTimers, unheardEvents } = result;
+      if (verdict !== 'passed' || waitingTimers.length > 0 || unheardEvents.length > 0) {
         const body = formatReport(result, { traceFile });
         await testInfo.attach(`${name} seed ${experiment.seed}`, { body });
       }

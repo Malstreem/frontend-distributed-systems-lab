@@ -1,5 +1,7 @@
 import {
   BOOT_STEP,
+  LOAD_PATH,
+  LOADED_ALL,
   PROTOCOL_VERSION,
   type EndpointId,
   type MessageId,
@@ -31,6 +33,8 @@ export class Runtime implements NodeRuntime, ChannelContext {
   /** For error messages. */
   readonly #name: string;
   readonly #arrivalTimeoutMs: number;
+  readonly #controlsScripts: boolean;
+  readonly #fetch = window.fetch.bind(window);
   readonly #setTimeout = window.setTimeout.bind(window);
   readonly #clearTimeout = window.clearTimeout.bind(window);
   readonly #taskChannel = new MessageChannel();
@@ -43,11 +47,12 @@ export class Runtime implements NodeRuntime, ChannelContext {
   /** Open from installation, so what a page does while loading belongs to a step. */
   #step: number | null = BOOT_STEP;
 
-  constructor({ apps, runId, arrivalTimeoutMs }: RuntimeConfig) {
+  constructor({ apps, runId, arrivalTimeoutMs, controlsScripts = false }: RuntimeConfig) {
     this.apps = new Apps(apps);
     this.#name = apps.map(({ node }) => node).join(', ');
     this.runId = runId;
     this.#arrivalTimeoutMs = arrivalTimeoutMs;
+    this.#controlsScripts = controlsScripts;
   }
 
   // ---- Reported by the page ---------------------------------------------------------
@@ -89,11 +94,16 @@ export class Runtime implements NodeRuntime, ChannelContext {
     this.timers.startStep(nowMs);
   }
 
+  async settle(): Promise<void> {
+    do await this.#untilQuiet();
+    while (this.#controlsScripts && (await this.#loadMore()));
+  }
+
   async endStep(step: number): Promise<NodeEffects> {
     if (this.#step !== step) {
       throw new Error(`${this.#name} is in step ${this.#step}, not ${step}. ${RELOADED}`);
     }
-    await this.#untilQuiet();
+    await this.settle();
     this.#step = null;
     return this.takeActions();
   }
@@ -135,6 +145,19 @@ export class Runtime implements NodeRuntime, ChannelContext {
   #requireNoStep(): void {
     if (this.#step === null) return;
     throw new Error(`${this.#name} is still in step ${this.#step}. ${RELOADED}`);
+  }
+
+  /** Whether the coordinator let the page load something, which may now run. */
+  async #loadMore(): Promise<boolean> {
+    try {
+      const { status } = await this.#fetch(LOAD_PATH);
+      return status !== LOADED_ALL;
+    } catch (error) {
+      throw new Error(
+        `The page could not reach ${LOAD_PATH}. Does its content security policy allow connect-src 'self'?`,
+        { cause: error },
+      );
+    }
   }
 
   // ---- Waiting ----------------------------------------------------------------------

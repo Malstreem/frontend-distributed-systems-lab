@@ -20,18 +20,19 @@ These bugs depend on timing, so they are hard to test. An ordinary end-to-end te
 
 One coordinator controls the experiment. It decides which tab acts next, when each message is delivered, and which messages go wrong. All of those decisions come from a single seed.
 
-1. **Describe** the nodes (tabs), the operations they perform, and the rules that must hold.
+1. **Describe** the nodes (tabs, or apps on one page), the operations they perform, and the rules that must hold.
 2. **Inject faults**: delay, drop, duplicate or reorder messages.
 3. **Check** the rules, called invariants, such as "all tabs end up with the same state".
 4. **Replay** a failure with the same seed, and compare the two traces event by event.
 
 Time is virtual, so a 30-second injected delay costs no real waiting.
 
-Today, nodes are real Chromium pages talking over the native `BroadcastChannel`, driven by Playwright. Several microfrontends on one page cannot be tested yet, but are next on the [roadmap](#roadmap). The app under test does not import the framework.
+Today, nodes are real Chromium pages talking over the native `BroadcastChannel`, driven by Playwright. Several microfrontends on one page [can be tested too](#several-apps-on-one-page). The app under test does not import the framework.
 
 ## What you get
 
 - **Real pages.** Playwright opens one page per tab and performs real clicks. Messages travel over the browser's own `BroadcastChannel`.
+- **Several apps on one page.** The seed decides when each microfrontend loads, and the report shows events that nobody heard.
 - **Faults**: `delay`, `drop`, `duplicate` and `reorder`, for all messages or only some.
 - **Invariants**: `converged()` and `noUncaughtErrors()`, or your own.
 - **Traces and replay.** Every run is recorded, and a replay shows the first event that differs.
@@ -136,7 +137,8 @@ The [integration suite](tests/integration/counter.spec.ts) has more examples. To
 |---|---|
 | `name`, `seed` | Identify the run. The same seed makes the same decisions |
 | `url` | Page to open for each node, as text or a function of the node's name |
-| `nodes` | Names of the tabs |
+| `nodes` | Names of the tabs, or of the apps on one page |
+| `apps`, `events` | Only for [several apps on one page](#several-apps-on-one-page) |
 | `operations` | What can be done on a page, by name, using the normal Playwright API |
 | `observe` | Reads the state of a page that invariants will see. Must return plain JSON |
 | `workload` | Lists which operation runs on which node, and when. `atMs` is virtual time |
@@ -169,6 +171,43 @@ FAILED  whole draft  seed=1
 No message was lost, and the test passes if the tabs write in turn. The other version merges lines and sends them again every two seconds, so it survives lost messages too. The [experiments](tests/integration/draft.spec.ts) cover both.
 
 [TIMERS.md](docs/architecture/TIMERS.md) explains the design and its limits.
+
+### Several apps on one page
+
+With `apps`, each node is a microfrontend, and all of them share one page. What varies in real life is when each app loads, so that is what a test controls:
+
+```ts
+nodes: ['shell', 'catalogue', 'cart'],
+apps: {
+  shell: {}, // everything that belongs to no other app
+  catalogue: { code: '**/catalogue-app.js' },
+  cart: { code: '**/cart-app.js' },
+},
+events: ['cart:*'],
+operations: { add: (page) => page.getByRole('button', { name: 'Add' }).click() },
+observe: (page, node) => (node === 'cart' ? page.locator('#cart').textContent() : Promise.resolve(null)),
+workload: (rng) => [
+  { atMs: rng.int(0, 2000), node: 'cart', op: 'load' },
+  { atMs: 1000, node: 'catalogue', op: 'add' },
+],
+```
+
+- **`code`** matches the scripts that contain only this app, not code it shares with others. In Module Federation, `exposes: { './app': { import: './src/cart', name: 'cart-app' } }` gives that file a fixed name. For development builds, add the source names, such as `webpack://cart/./src/**`.
+- **`load`** is a built-in operation. Apps that the workload does not load come at the start, in the order of `nodes`.
+- **`ready`**, next to `code`, can wait until the app is usable. By default, a quiet page is enough.
+- **`events`** lists the DOM events to record. The browser delivers them as always, since a real page never delays or loses one.
+- An app that has not loaded yet has the state `null`, and operations on it fail.
+
+If the cart loads after the click, the report says what went wrong:
+
+```text
+  Events that nobody was listening for: 1.
+    #12 cart:add from catalogue at 1000ms, cart started to listen at 1420ms
+```
+
+An unheard event does not fail a run by itself, because some events are optional. Write an invariant for what must hold.
+
+There is one page per run, and `fetch` is not controlled yet. [MICROFRONTENDS.md](docs/architecture/MICROFRONTENDS.md) explains the design and all limits.
 
 ### Reading the verdict
 
@@ -266,7 +305,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 The first milestone, described in the [MVP document](docs/architecture/MVP.md), and [virtual timers](docs/architecture/TIMERS.md) are done. Next, in this order:
 
-1. **Microfrontends** that share one page.
+1. **An example shop** built with Module Federation, to complete [microfrontend support](docs/architecture/MICROFRONTENDS.md).
 2. **Shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
@@ -307,6 +346,7 @@ To rerun the evidence scripts: `variants.mjs` needs only Node.js. `probe.mjs` an
 - [Architecture](docs/architecture/ARCHITECTURE.md): how it works, contracts, open questions
 - [Decisions](docs/architecture/DECISIONS.md): choices, alternatives and trade-offs
 - [Timers](docs/architecture/TIMERS.md): how timers and the clock are controlled
+- [Microfrontends](docs/architecture/MICROFRONTENDS.md): how several apps on one page are tested
 - [MVP](docs/architecture/MVP.md): the first milestone and its acceptance criteria
 
 ## Licence

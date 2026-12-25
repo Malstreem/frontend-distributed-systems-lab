@@ -12,22 +12,44 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
+import { describeApps, describeEvents, Loader, type PageApps } from './loader.js';
 
 export interface PageHostOptions {
-  /** Page to open for each node. Relative URLs use the context's `baseURL`. */
+  /**
+   * Page to open for each node. Relative URLs use the context's `baseURL`. With `apps` there is
+   * one page for all nodes, and a function receives the first of them.
+   */
   readonly url: string | ((node: NodeId) => string);
+  /**
+   * Makes every node an app on one shared page, by node. The built-in operation `load` decides
+   * when an app loads. Apps that the workload does not load come at the start, in the order of
+   * `nodes`.
+   */
+  readonly apps?: PageApps;
+  /**
+   * Types of the events between apps to record, such as `cart:*`. Default: none. They are
+   * recorded, but the browser delivers them as always.
+   */
+  readonly events?: readonly string[];
   /**
    * What the experiment can do on a page, by name. A thrown error is recorded as a failed
    * operation, and a Playwright timeout as one that may or may not have taken effect.
    *
    * Timers do not fire during an operation, so it should act and not wait for a delayed result.
+   * With `apps`, scripts that it makes the page ask for load right after it.
    */
-  readonly operations: Readonly<Record<string, (page: Page, args: Json) => Promise<unknown>>>;
-  /** Reads the state that invariants see. Must return plain JSON. */
-  readonly observe: (page: Page) => Promise<Json>;
+  readonly operations: Readonly<
+    Record<string, (page: Page, args: Json, node: NodeId) => Promise<unknown>>
+  >;
+  /**
+   * Reads the state that invariants see. Must return plain JSON. An app that has not loaded yet
+   * is not asked, its state is null.
+   */
+  readonly observe: (page: Page, node: NodeId) => Promise<Json>;
   /**
    * Waits until a freshly loaded page can be used. Default: the `load` event is enough.
-   * Timers do not fire yet, so it must not wait for anything that needs one.
+   * Timers do not fire yet, so it must not wait for anything that needs one. With `apps`, each
+   * app has a `ready` of its own instead.
    */
   readonly ready?: (page: Page) => Promise<unknown>;
   /**
@@ -43,6 +65,8 @@ export interface PageHostOptions {
 
 interface PageNode {
   readonly page: Page;
+  /** Only on a page that several nodes share. */
+  readonly loader?: Loader;
   step: number;
 }
 
@@ -56,14 +80,28 @@ const runtimeScript = readFileSync(
 );
 let runs = 0;
 
-/** Runs each node as a page of its own, all in one browser context. Use a host for one run. */
+/** Loads an app on a shared page. */
+const LOAD = 'load';
+
+/**
+ * Runs each node as a page of its own, all in one browser context, or as an app on one page.
+ * Use a host for one run.
+ */
 export function createPageHost(context: BrowserContext, options: PageHostOptions): NodeHost {
-  const { url, operations, observe, ready, timeoutMs = 10_000, quietMs = 50 } = options;
+  const { url, apps, events, operations, observe, ready } = options;
+  const { timeoutMs = 10_000, quietMs = 50 } = options;
+  const appConfigs = apps && describeApps(apps);
+  if (apps && ready) throw new Error('With apps, give each app its own ready');
+  if (apps && LOAD in operations) throw new Error('With apps, the operation load is built in');
   const startDate = new Date(options.startDate ?? DEFAULT_START_DATE);
   if (Number.isNaN(startDate.getTime())) {
     throw new RangeError(`startDate is not a date: ${String(options.startDate)}`);
   }
   const nodes = new Map<NodeId, PageNode>();
+  /** Apps whose code may load, whether or not the page has asked for it. */
+  const allowed = new Set<NodeId>();
+  /** Apps that can be used. */
+  const loaded = new Set<NodeId>();
   const runId = `run${++runs}`;
   const browser = context.browser();
 
@@ -98,9 +136,72 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
     );
 
   const find = (node: NodeId): PageNode => {
-    const found = nodes.get(node);
+    // Code that no app owns runs on the shared page too.
+    const found = nodes.get(node) ?? (apps && [...nodes.values()][0]);
     if (!found) throw new Error(`Node ${node} is not running`);
     return found;
+  };
+
+  /** Opens a page with the runtime installed. Its boot step stays open. */
+  const open = async (node: NodeId, configs: RuntimeConfig['apps']): Promise<PageNode> => {
+    const page = await context.newPage();
+    const loader = apps && new Loader(page, configs);
+    const pageNode: PageNode = { page, step: BOOT_STEP, ...(loader && { loader }) };
+    nodes.set(node, pageNode);
+    page.setDefaultTimeout(timeoutMs);
+    const config: RuntimeConfig = {
+      apps: configs,
+      ...(events?.length && { events: describeEvents(events) }),
+      ...(loader && { controlsScripts: true }),
+      runId,
+      arrivalTimeoutMs: timeoutMs,
+      startDateMs: startDate.getTime(),
+    };
+    await page.addInitScript({
+      content: `(() => {${runtimeScript};__fdsRuntime.installInFrame(${JSON.stringify(config)});})();`,
+    });
+    await loader?.install();
+
+    // The load event does not come as long as a script of the page is held back.
+    const waitUntil = loader ? 'commit' : 'load';
+    const response = await page.goto(typeof url === 'string' ? url : url(node), { waitUntil });
+    if (response && response.status() >= 400) {
+      throw new Error(`${response.url()} responded with status ${response.status()}`);
+    }
+    const version = await page.evaluate(
+      (global) => (globalThis as unknown as Record<string, NodeRuntime>)[global]?.version,
+      RUNTIME_GLOBAL,
+    );
+    if (version !== PROTOCOL_VERSION) {
+      throw new Error(`The page speaks protocol ${version}, expected ${PROTOCOL_VERSION}`);
+    }
+    return pageNode;
+  };
+
+  /** Waits for the apps that have just come. */
+  const greet = async ({ page, loader }: PageNode): Promise<void> => {
+    if (!loader) return;
+    loader.check();
+    for (const [node, { code, ready }] of Object.entries(apps!)) {
+      const isHere = code === undefined ? nodes.has(node) : loader.has(node);
+      if (!isHere || loaded.has(node)) continue;
+      if (ready) await limit(ready(page), `ready() for ${node}`);
+      loaded.add(node);
+    }
+  };
+
+  /** Loads what the page asks for and may have. */
+  const finish = async (pageNode: PageNode): Promise<void> => {
+    await command(pageNode, 'settle');
+    await greet(pageNode);
+  };
+
+  /** Lets an app load as the rest of an open step. */
+  const load = async (pageNode: PageNode, node: NodeId, step: number): Promise<NodeEffects> => {
+    allowed.add(node);
+    pageNode.loader!.allow(node);
+    await finish(pageNode);
+    return command(pageNode, 'endStep', step);
   };
 
   return {
@@ -112,70 +213,90 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       startDate: startDate.toISOString(),
     },
 
-    async start(node) {
-      const page = await context.newPage();
-      const pageNode: PageNode = { page, step: BOOT_STEP };
-      nodes.set(node, pageNode);
-      page.setDefaultTimeout(timeoutMs);
-      const config: RuntimeConfig = {
-        apps: [{ node }],
-        runId,
-        arrivalTimeoutMs: timeoutMs,
-        startDateMs: startDate.getTime(),
-      };
-      await page.addInitScript({
-        content: `(() => {${runtimeScript};__fdsRuntime.installInFrame(${JSON.stringify(config)});})();`,
-      });
-
-      const response = await page.goto(typeof url === 'string' ? url : url(node));
-      if (response && response.status() >= 400) {
-        throw new Error(`${response.url()} responded with status ${response.status()}`);
+    async start(node, { loadLater }) {
+      if (!appConfigs) {
+        const opened = await open(node, [{ node }]);
+        if (ready) await limit(ready(opened.page), `ready() for ${node}`);
+        return command(opened, 'endStep', BOOT_STEP);
       }
-      const version = await page.evaluate(
-        (global) => (globalThis as unknown as Record<string, NodeRuntime>)[global]?.version,
-        RUNTIME_GLOBAL,
-      );
-      if (version !== PROTOCOL_VERSION) {
-        throw new Error(`The page speaks protocol ${version}, expected ${PROTOCOL_VERSION}`);
+      const app = apps![node];
+      if (!app) throw new Error(`apps does not describe ${node}`);
+      const comesWithPage = app.code === undefined;
+      const [shared] = nodes.values();
+      if (shared) {
+        nodes.set(node, shared);
+        if (comesWithPage) await finish(shared);
+        if (comesWithPage || loadLater) return [];
+        const step = ++shared.step;
+        await command(shared, 'beginStep', step, 0);
+        return load(shared, node, step);
       }
-      if (ready) await limit(ready(page), `ready() for ${node}`);
-      return command(pageNode, 'endStep', BOOT_STEP);
+      const opened = await open(node, appConfigs);
+      if (!comesWithPage && !loadLater) return load(opened, node, BOOT_STEP);
+      await finish(opened);
+      return command(opened, 'endStep', BOOT_STEP);
     },
 
-    // One page for each node, so far.
-    sharing: (node) => [node],
+    sharing: (node) => (apps ? Object.keys(apps) : [node]),
 
     async invoke(node, op, args, nowMs) {
+      const pageNode = find(node);
+      if (apps && op === LOAD) {
+        if (apps[node]!.code === undefined) {
+          throw new Error(`${node} comes with the page, so it cannot be loaded. Give it a code`);
+        }
+        if (allowed.has(node)) throw new Error(`${node} is already loaded`);
+        const step = ++pageNode.step;
+        await command(pageNode, 'beginStep', step, nowMs);
+        return { outcome: { status: 'ok' }, effects: await load(pageNode, node, step) };
+      }
       const operation = operations[op];
       if (!operation) throw new Error(`Unknown operation: ${op}`);
-      const pageNode = find(node);
+      if (apps && !loaded.has(node)) {
+        return { outcome: { status: 'failed', reason: `${node} is not loaded` }, effects: [] };
+      }
       const step = ++pageNode.step;
       await command(pageNode, 'beginStep', step, nowMs);
-      const outcome = await limit(attempt(operation(pageNode.page, args)), `${op} on ${node}`);
+      const outcome = await limit(
+        attempt(operation(pageNode.page, args, node)),
+        `${op} on ${node}`,
+      );
       if (pageNode.page.isClosed()) throw new Error(`The page of ${node} closed during ${op}`);
+      // It may have opened a part of the page that needs more code.
+      if (pageNode.loader) await finish(pageNode);
       return { outcome, effects: await command(pageNode, 'endStep', step) };
     },
 
     async deliver(to, msgId, { keep, nowMs }) {
       const pageNode = find(nodeOf(to));
-      return command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep, nowMs);
+      const effects = await command(pageNode, 'deliver', ++pageNode.step, to, msgId, keep, nowMs);
+      await greet(pageNode);
+      return effects;
     },
 
     async fire(timer, nowMs) {
       const pageNode = find(nodeOf(timer));
-      return command(pageNode, 'fire', ++pageNode.step, timer, nowMs);
+      const effects = await command(pageNode, 'fire', ++pageNode.step, timer, nowMs);
+      await greet(pageNode);
+      return effects;
     },
 
     async discard(to, msgId) {
       await command(find(nodeOf(to)), 'discard', to, msgId);
     },
 
-    observe: (node) => limit(observe(find(node).page), `observe() on ${node}`),
+    async observe(node) {
+      if (apps && !loaded.has(node)) return null;
+      return limit(observe(find(node).page, node), `observe() on ${node}`);
+    },
 
     async stop(node) {
       const pageNode = nodes.get(node);
       nodes.delete(node);
       if (pageNode) await limit(pageNode.page.close(), `Closing ${node}`);
+      if (allowed.has(node) && !loaded.has(node)) {
+        throw new Error(`The page never asked for its code: ${String(apps![node]!.code)}`);
+      }
     },
 
     async quiet() {

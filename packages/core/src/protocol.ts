@@ -2,7 +2,7 @@
  * Contract shared by the coordinator and whatever runs the nodes.
  * Kept free of engine code so the browser runtime can import it cheaply.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type NodeId = string;
 export type EndpointId = string;
@@ -81,6 +81,13 @@ export const RUNTIME_GLOBAL = '__fds';
 /** Id of the step that is open from the moment the runtime is installed. */
 export const BOOT_STEP = 0;
 
+/**
+ * Path a page requests when it is quiet, if the coordinator controls its scripts. The answer
+ * comes once there is nothing more to load (`LOADED_ALL`), or after something was loaded.
+ */
+export const LOAD_PATH = '/__fds/load';
+export const LOADED_ALL = 204;
+
 export interface AppConfig {
   readonly node: NodeId;
   /**
@@ -95,6 +102,8 @@ export interface RuntimeConfig {
   readonly apps: readonly AppConfig[];
   /** Source of a regular expression for the types of the events to record. Default: none. */
   readonly events?: string;
+  /** The coordinator decides when scripts load, so ask it before a step ends. Default false. */
+  readonly controlsScripts?: boolean;
   /** Separates experiments that share a browser context. */
   readonly runId: string;
   /** How long a message may take to arrive natively before the run is abandoned. */
@@ -112,6 +121,8 @@ export interface RuntimeConfig {
 export interface NodeRuntime {
   readonly version: number;
   beginStep(step: number, nowMs: number): void;
+  /** Waits until the page is quiet, but leaves the step open. */
+  settle(): Promise<void>;
   /** Waits until the page is quiet, then closes the step. */
   endStep(step: number): Promise<NodeEffects>;
   /** Dispatches one held message as a complete step. */
