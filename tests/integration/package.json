@@ -10,6 +10,7 @@
     "test": "playwright test"
   },
   "devDependencies": {
+    "@fds-examples/federated-shop": "workspace:*",
     "@fds-examples/multi-tab-counter": "workspace:*",
     "@fds-examples/shared-draft": "workspace:*",
     "@fds/core": "workspace:*",

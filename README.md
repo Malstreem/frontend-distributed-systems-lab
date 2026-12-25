@@ -198,12 +198,20 @@ workload: (rng) => [
 - **`events`** lists the DOM events to record. The browser delivers them as always, since a real page never delays or loses one.
 - An app that has not loaded yet has the state `null`, and operations on it fail.
 
-If the cart loads after the click, the report says what went wrong:
+The [federated shop](examples/federated-shop/src) is a complete example, built with Module Federation. Its catalogue announces each added item with an event. If that is all it does, an item is lost whenever the cart loads later:
 
 ```text
-  Events that nobody was listening for: 1.
-    #12 cart:add from catalogue at 1000ms, cart started to listen at 1420ms
+FAILED  shop once  seed=1
+  3 nodes, 2 operations, 0 deliveries, 0 drops, 0 duplications
+
+  everyItemInCart: added [Tea], the cart shows []
+
+  Events that nobody was listening for: 2.
+    #25 cart:add from catalogue at 1000ms, cart started to listen at 1420ms
+    #30 cart:ready from cart at 1420ms, nobody listened later either
 ```
+
+In the other variant, the catalogue sends its items again when the cart says that it is ready, so the load order no longer matters. The [experiments](tests/integration/shop.spec.ts) cover both.
 
 An unheard event does not fail a run by itself, because some events are optional. Write an invariant for what must hold.
 
@@ -303,10 +311,7 @@ The in-memory host tests logic, not browsers. It does not replace tests on real 
 
 ## Roadmap
 
-The first milestone, described in the [MVP document](docs/architecture/MVP.md), and [virtual timers](docs/architecture/TIMERS.md) are done. Next, in this order:
-
-1. **An example shop** built with Module Federation, to complete [microfrontend support](docs/architecture/MICROFRONTENDS.md).
-2. **Shrinking** a failure to its smallest set of faults.
+The first milestone, described in the [MVP document](docs/architecture/MVP.md), [virtual timers](docs/architecture/TIMERS.md) and [microfrontends on one page](docs/architecture/MICROFRONTENDS.md) are done. Next is **shrinking** a failure to its smallest set of faults.
 
 See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what follows.
 
@@ -319,6 +324,7 @@ See the [build order](docs/architecture/ARCHITECTURE.md#13-build-order) for what
 | `packages/playwright` | Playwright fixture that runs experiments on real pages |
 | `examples/multi-tab-counter` | Counter app in three variants, two of them broken on purpose |
 | `examples/shared-draft` | Draft that saves after a pause, in one broken and one correct version |
+| `examples/federated-shop` | Shop made of three apps on one page, in one broken and one correct version |
 | `tests/integration` | Experiments on real browser pages |
 | `tests/architecture` | Guards for the boundaries between packages |
 | `docs/architecture/evidence` | Throwaway scripts behind the measurements in the docs |
