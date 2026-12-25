@@ -1,0 +1,16 @@
+{
+  "name": "microfrontends-probe",
+  "private": true,
+  "description": "Throwaway architecture probe. NOT SDK code, and not part of the workspace.",
+  "scripts": {
+    "build": "webpack"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tiny-bus": "file:./tiny-bus",
+    "webpack": "5.114.4",
+    "webpack-cli": "8.0.0"
+  }
+}

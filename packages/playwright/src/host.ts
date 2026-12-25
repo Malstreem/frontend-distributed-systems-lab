@@ -142,6 +142,9 @@ export function createPageHost(context: BrowserContext, options: PageHostOptions
       return command(pageNode, 'endStep', BOOT_STEP);
     },
 
+    // One page for each node, so far.
+    sharing: (node) => [node],
+
     async invoke(node, op, args, nowMs) {
       const operation = operations[op];
       if (!operation) throw new Error(`Unknown operation: ${op}`);

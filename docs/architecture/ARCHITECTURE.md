@@ -1,7 +1,7 @@
 # Architecture
 
 Status: **approved**. The MVP (milestones M1 to M4) is implemented.
-Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone) and [TIMERS.md](TIMERS.md) (virtual timers).
+Companions: [DECISIONS.md](DECISIONS.md) (choices and trade-offs, cited as D1, D2, …), [MVP.md](MVP.md) (first milestone), [TIMERS.md](TIMERS.md) (virtual timers) and [MICROFRONTENDS.md](MICROFRONTENDS.md) (several apps on one page, in progress).
 
 ## 1. Summary
 
@@ -104,7 +104,7 @@ That only `core` contains fault and scheduling logic cannot be checked fully by 
 1. Take the earliest entry from the queue, ordered by `(dueMs, sequence)`. Move the virtual clock to `dueMs`.
 2. Send that one step to its node: run an operation, or deliver a held message.
 3. The node runs it, waits until quiet, and replies with messages sent, channels opened or closed, errors and strays.
-4. Observe that node's state. Record events and evaluate `always` invariants.
+4. Observe the state of that node and of every other node on its page. Record events and evaluate `always` invariants.
 5. For each new message and recipient, ask the fault engine for a verdict and queue the resulting deliveries.
 6. Repeat until the queue is empty or the step budget runs out.
 
@@ -320,5 +320,4 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **To settle with the next features**
 
-- **Q8.** How do several microfrontends in one page identify themselves: explicit registration, or a wrapped event bus per app?
 - **Q9.** Should the framework seed `Math.random` and `randomUUID`? Convenient, but it changes app behaviour under test.

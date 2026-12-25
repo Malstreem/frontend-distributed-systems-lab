@@ -1,0 +1,157 @@
+# Microfrontends on one page
+
+Status: **approved**. Step F1 of the [build order](#7-build-order) is implemented, so this works with in-memory nodes. Real pages still hold one node each.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) first, mainly §6 (scheduling) and §7 (limits of determinism).
+
+## 1. The problem
+
+Several apps, built and deployed separately, share one page and talk to each other. On real pages the framework still treats a page as a single node, so it can test tabs but not these apps.
+
+They fail differently from tabs. An event on `window` cannot be lost, reordered or delayed: `dispatchEvent` calls every listener before it returns. What varies in real life is **when each app is there to listen**:
+
+- The catalogue sends `cart:add` before the cart has loaded. Nobody hears it, and the item is gone.
+- Two apps set a shared value while they start, and whichever loads last wins.
+- An app is removed and added again. It forgot its state, or it left a listener behind and now counts everything twice.
+
+Load order depends on network and cache, so these bugs come and go. Reloading "fixes" them.
+
+**Goal:** each app is a node, and the seed decides when it loads. A run then shows which app sent what, who heard it, and what nobody heard.
+
+## 2. Evidence
+
+From [`evidence/microfrontends/`](evidence/microfrontends/probe.mjs), on one Windows machine with headless Chromium 158. The Module Federation sample is a real webpack 5 build: a shell and two React apps that share React and a small event library.
+
+| Question | Result | Consequence |
+|---|---|---|
+| Does load order vary by itself? | With up to 15 ms of random network delay, the cart loaded first in 15 of 30 runs | An ordinary test may see either |
+| Can we decide it? | Yes. With each app's script held back and released in turn, 30 of 30 runs loaded in the order asked | Loading can be a step like any other |
+| Does it matter? | One click that sends five events: 5 items if the cart loads first, 0 if it loads second, in 10 of 10 runs each | The bug appears on demand, without injected faults |
+| Can all files of an app be held? | No. In Module Federation neither app started, because they wait for each other's shared code | Hold only the app's own code |
+| Can we tell which app is acting? | Yes, from the call stack: in handlers, effects, timers, and after `await` and `fetch` | Apps need no changes |
+| Is an app's folder enough to recognise it? | No. The shared library came from the catalogue's folder, so a call by the cart was blamed on the catalogue. Matching only own code was right in all 9 cases, in production and development builds | The test names each app's own code |
+| When does the stack fail? | When a shared function is passed directly as a callback, as in `promise.then(send)`. No code of the app is on the stack | Report it as unknown, never guess |
+| What does reading the stack cost? | About 0.002 ms | Affordable for every event |
+| How do we know that an app has started? | Its file had arrived and 10 quiet tasks had passed: enough in 20 of 20 runs | `ready` can stay optional |
+| Could events be delivered later, like messages between tabs? | The sender then no longer learns that a listener called `preventDefault()` | Correct apps would break, see §3 |
+
+## 3. Decisions
+
+### How do we know which app is acting? (Q8)
+
+| Option | Apps unchanged | Works with shared libraries | Cost |
+|---|---|---|---|
+| **The test names each app's own code; the call stack does the rest (chosen)** | Yes | Yes | The test needs one pattern for each app |
+| Each app registers itself or gets its own bus from us | No | Yes | Breaks the rule that apps do not import the framework |
+| Whoever the current step belongs to | Yes | Yes | Wrong as soon as a listener continues after `await` |
+
+### What does the framework vary?
+
+| Option | Realistic | Risk |
+|---|---|---|
+| **When each app loads. Events stay as they are (chosen)** | Yes | Misses nothing a real page can do to an event |
+| Also delay, drop or duplicate events | No, a page never does this | Correct apps fail. That costs trust in every other result |
+
+If a project's event bus really is asynchronous, holding its events could be added later as an explicit choice.
+
+### Which kinds of communication are visible?
+
+| Kind | First version |
+|---|---|
+| `CustomEvent` on `window` or `document` | Recorded, with sender and receivers |
+| `BroadcastChannel` between apps on the page | Controlled as between tabs, including faults |
+| A shared store, a shared emitter, direct calls | Not recorded. Load order is still controlled and each app's state is still checked, so bugs are found, but the report explains less |
+| `postMessage` to iframes | Not supported |
+
+## 4. What a test looks like
+
+```ts
+const result = await fds.run({
+  name: 'shop',
+  seed: 1,
+  url: '/',
+  nodes: ['shell', 'catalogue', 'cart'],
+  apps: {
+    shell: {}, // everything that belongs to no other app
+    catalogue: { code: '**/catalogue-app.js' },
+    cart: { code: '**/cart-app.js', ready: (page) => page.locator('#cart').waitFor() },
+  },
+  events: ['cart:*'],
+  operations: { add: (page) => page.getByRole('button', { name: 'Add' }).click() },
+  observe: (page, node) => readState(page, node),
+  workload: (rng) => [
+    { atMs: 0, node: 'catalogue', op: 'load' },
+    { atMs: rng.int(0, 2000), node: 'cart', op: 'load' },
+    { atMs: 1000, node: 'catalogue', op: 'add' },
+  ],
+  faults: [],
+  invariants: [cartHasEveryItem],
+});
+```
+
+- **`code`** matches files that contain only this app. In Module Federation, `exposes: { './app': { import: './src/cart', name: 'cart-app' } }` gives that file a fixed name. In development builds webpack reports source files, so `webpack://cart/./src/**` works too.
+- **`load`** is a built-in operation. An app that the workload does not load is loaded at the start, in the order of `nodes`.
+- **`events`** lists what to record, so that a library's own events do not fill the trace.
+
+The report then says:
+
+```text
+  cartHasEveryItem: added 1, shown 0
+
+  Events that nobody was listening for: 1.
+    #12 cart:add from catalogue at 1000ms, cart started to listen at 1420ms
+```
+
+The state of an app that has not loaded yet is `null`, so invariants must expect that.
+
+## 5. How it works
+
+- **Loading.** The Playwright host holds requests that match `code`. The `load` step lets them through and ends once they have arrived, `ready` has resolved and the page is quiet. If the page asks for an app only later, for example after navigation, `load` means "allowed from now on", and the step that asks waits for the app.
+- **Steps belong to a page, actions to an app.** While a listener of the cart runs, the catalogue's step is still open. The trace says who did what. One step at a time still holds.
+- **Listeners** are wrapped to learn who added them and when they run. Adding, removing, `once`, `signal` and `capture` must behave as in the browser, which parity tests check, as they do for timers.
+- **Timers, channels and errors** get their node from the call stack as well.
+- **State.** After each step the engine reads the state of every app on the page, not only of the one that acted.
+- **Unknown sender.** With a `shell`, code that matches no app belongs to it, except when the stack contains only shared or built-in code. Then the sender is recorded as unknown and the run is `inconclusive`.
+
+### Contract changes
+
+| Where | Change |
+|---|---|
+| `NodeAction` | New: `event`, `event-received` (once for each listener) and `listen`. `within` names the event whose listener acted |
+| `RuntimeConfig` | `node` becomes a list of apps with their `code`. New `events` |
+| `NodeHost` | New `sharing(node)`: the nodes whose state a step may change. `start` learns whether the workload loads the node later |
+| `PageHostOptions` | New `apps` and `events`. `observe` also receives the node |
+| Trace | New events `event.sent`, `event.received`, `listener.added`. Loading needs none, since it is an operation |
+| `RunResult` | New `unheardEvents`, listed in the report. They do not change the verdict, because some events are optional |
+| `PROTOCOL_VERSION` | 3, once pages use the new contract (F2) |
+
+Experiments with one app per tab keep working unchanged, and the pinned trace hash must stay the same.
+
+## 6. Limits of this version
+
+- **`fetch` is still uncontrolled.** This matters more here than for tabs, since most microfrontends load data. Events sent from a `fetch` callback can still make a run `inconclusive`. Holding responses could use the same mechanism as holding scripts, so I suggest it as the feature after this one.
+- **Apps bundled into one file cannot be told apart** in a production build. Apps that are deployed separately always have files of their own.
+- **One page per run.** Several tabs with several apps each come later.
+- **A wrong `code` pattern gives wrong names.** Three checks help: a pattern that matches no file is an error, a file that matches two apps is an error, and the report names files whose code ran on behalf of several apps.
+- **Preloaded scripts and service workers** can bring in code without a request we see. Untested.
+- **Frameworks other than webpack's Module Federation** (single-spa, import maps, Vite) should work, since only file names matter. Only plain ES modules and webpack were tried.
+- **Firefox and WebKit** write call stacks differently. Untested, like the rest of the framework there.
+
+## 7. Build order
+
+Each step is one pull request with its own tests.
+
+| Step | Contents | Done when |
+|---|---|---|
+| F1. Core. **Done** | Nodes that share a page, `load`, the new trace events, unheard events in the report, all with in-memory nodes | Property tests hold with shared pages. Old experiments give the same traces |
+| F2. Browser | Finding the app from the call stack, recording events and listeners | Parity tests agree with native events. Attribution is right for every case in §2 |
+| F3. Playwright | `apps`, `code`, holding and releasing scripts, `ready` | One seed gives the same trace in 20 of 20 runs on a Module Federation page |
+| F4. Example | A small shop built with Module Federation, in one broken and one correct version | The broken one fails and replays, and the correct one passes for every load order |
+
+## 8. Decisions made
+
+| | Question | Decision |
+|---|---|---|
+| 1 | May the test name each app's own code, instead of apps registering themselves? | Yes. Apps stay free of the framework |
+| 2 | Do we vary only load times, and leave events as they are? | Yes. Anything else reports bugs that cannot happen |
+| 3 | Is `CustomEvent` the right first kind of communication to record? | Yes. A shared store or emitter can follow |
+| 4 | Is one page per run enough at first? | Yes |

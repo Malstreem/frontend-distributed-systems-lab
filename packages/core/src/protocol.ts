@@ -8,6 +8,7 @@ export type NodeId = string;
 export type EndpointId = string;
 export type MessageId = string;
 export type TimerId = string;
+export type EventId = string;
 
 export type Json =
   null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
@@ -33,9 +34,20 @@ export interface TimerRecord {
   readonly delayMs: number;
 }
 
+/** An event between apps on one page. Its listeners run before the sender continues. */
+export interface EventRecord {
+  readonly id: EventId;
+  readonly node: NodeId;
+  readonly name: string;
+  /** Bounded, lossy JSON rendering, for reports only. */
+  readonly preview: Json;
+}
+
 export type NodeAction = {
   /** The action did not result from the step being run, so its timing is uncontrolled. */
   readonly stray?: boolean;
+  /** The event whose listener did this, if it was one. */
+  readonly within?: EventId;
 } & (
   | { readonly type: 'send'; readonly send: SendRecord }
   | { readonly type: 'open'; readonly endpoint: EndpointRecord }
@@ -43,6 +55,10 @@ export type NodeAction = {
   | { readonly type: 'timer-set'; readonly timer: TimerRecord }
   /** Reported only for a timer that was still waiting. */
   | { readonly type: 'timer-clear'; readonly timer: TimerId }
+  | { readonly type: 'event'; readonly event: EventRecord }
+  /** A listener starts to run. Reported once for each listener. */
+  | { readonly type: 'event-received'; readonly event: EventId; readonly node: NodeId }
+  | { readonly type: 'listen'; readonly node: NodeId; readonly name: string }
   /** An uncaught application error. */
   | { readonly type: 'error'; readonly node: NodeId; readonly message: string }
   /** Something the framework can see but not control, such as a worker. */
