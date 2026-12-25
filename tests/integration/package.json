@@ -12,6 +12,7 @@
   "devDependencies": {
     "@fds-examples/federated-shop": "workspace:*",
     "@fds-examples/multi-tab-counter": "workspace:*",
+    "@fds-examples/order-form": "workspace:*",
     "@fds-examples/shared-draft": "workspace:*",
     "@fds/core": "workspace:*",
     "@fds/playwright": "workspace:*",
