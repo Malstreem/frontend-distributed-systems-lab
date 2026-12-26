@@ -55,8 +55,8 @@ This package also exports everything from `@frontquake/core`, such as `delay`, `
 
 ## More
 
-- [Guide](https://github.com/Malstreem/frontquake/blob/main/README.md#describing-an-experiment): all options, servers, timers, microfrontends, tabs that crash
-- [Limits](https://github.com/Malstreem/frontquake/blob/main/README.md#limits-to-know-about): what is not controlled, such as WebSocket and workers
+- [Guide](https://github.com/Malstreem/frontquake/blob/main/docs/GUIDE.md): all options, servers, timers, microfrontends, tabs that crash
+- [Limits](https://github.com/Malstreem/frontquake/blob/main/docs/GUIDE.md#limits-to-know-about): what is not controlled, such as WebSocket and workers
 - [Changelog](https://github.com/Malstreem/frontquake/blob/main/CHANGELOG.md): what changed, and what later versions may change
 
 Licensed under the Apache License 2.0.
