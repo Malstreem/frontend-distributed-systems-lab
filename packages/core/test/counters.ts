@@ -12,7 +12,7 @@ export const counters: Record<Variant, (context: MemoryNodeContext) => MemoryApp
       total = message as number;
     });
     return {
-      ops: { increment: () => channel.post(++total), sync: () => {} },
+      operations: { increment: () => channel.post(++total), sync: () => {} },
       observe: () => total,
     };
   },
@@ -23,7 +23,7 @@ export const counters: Record<Variant, (context: MemoryNodeContext) => MemoryApp
       total += message as number;
     });
     return {
-      ops: {
+      operations: {
         increment() {
           total++;
           channel.post(1);
@@ -42,7 +42,7 @@ export const counters: Record<Variant, (context: MemoryNodeContext) => MemoryApp
       }
     });
     return {
-      ops: {
+      operations: {
         increment() {
           counts[node] = (counts[node] ?? 0) + 1;
           channel.post(counts);
@@ -57,8 +57,10 @@ export const counters: Record<Variant, (context: MemoryNodeContext) => MemoryApp
 export const noLostIncrements: Invariant = {
   name: 'noLostIncrements',
   when: 'final',
-  check({ states, ops }) {
-    const expected = ops.filter((r) => r.op === 'increment' && r.outcome.status === 'ok').length;
+  check({ states, operations }) {
+    const expected = operations.filter(
+      (r) => r.op === 'increment' && r.outcome.status === 'ok',
+    ).length;
     const wrong = [...states].filter(([, total]: [string, Json]) => total !== expected);
     return wrong.length === 0
       ? null

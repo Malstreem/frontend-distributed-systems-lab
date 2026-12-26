@@ -1,15 +1,12 @@
+import type { Json, NodeId, OpOutcome, UrlPattern } from '@frontquake/core';
 import {
   patternSource,
   requireNoTabOperations,
   type EndpointId,
-  type Json,
   type NodeEffects,
   type NodeHost,
-  type NodeId,
-  type OpOutcome,
   type StartOptions,
-  type UrlPattern,
-} from '@frontquake/core';
+} from '@frontquake/core/host';
 import {
   BOOT_STEP,
   PROTOCOL_VERSION,

@@ -26,7 +26,7 @@ import type {
   FaultContext,
   FaultId,
   FaultRule,
-  History,
+  RunHistory,
   Invariant,
   NetworkRule,
   NodeHost,
@@ -130,7 +130,7 @@ class Run {
   #leaving: NodeId | undefined;
   readonly #states = new Map<NodeId, Json>();
   #server: Json | undefined;
-  readonly #ops: OpRecord[] = [];
+  readonly #operations: OpRecord[] = [];
 
   readonly #faults: FaultId[] = [];
   readonly #violations: Violation[] = [];
@@ -297,7 +297,7 @@ class Run {
     this.#steps++;
     const cause = this.#record('op.invoked', { op: name, args }, { node });
     const outcome = await this.#perform(node, name, args, cause);
-    this.#ops.push({ ...op, atMs: this.#nowMs, outcome });
+    this.#operations.push({ ...op, atMs: this.#nowMs, outcome });
     this.#record('op.completed', { op: name, outcome }, { node, cause });
     await this.#observePage(node, cause);
   }
@@ -557,7 +557,7 @@ class Run {
       index: lane.sent++,
       nowMs: this.#nowMs,
     };
-    const { faults } = this.#experiment;
+    const { faults = [] } = this.#experiment;
     const { deliveries, mayOvertake, by } = this.#decide(
       'messages',
       faults,
@@ -701,10 +701,10 @@ class Run {
   /** Evaluates every invariant of one kind. Returns whether all of them held. */
   #holds(when: Invariant['when']): boolean {
     let held = true;
-    const history: History = {
+    const history: RunHistory = {
       states: this.#states,
       server: this.#server ?? null,
-      ops: this.#ops,
+      operations: this.#operations,
       events: this.#recorder.events,
     };
     for (const invariant of this.#experiment.invariants) {
@@ -724,7 +724,7 @@ class Run {
 
   /** Validates the experiment and expands its workload. */
   #plan(): readonly PlannedOp[] {
-    const { seed, nodes, workload, faults, network, settle, timers, only } = this.#experiment;
+    const { seed, nodes, workload, faults = [], network, settle, timers, only } = this.#experiment;
     requireWhole('seed', seed, Number.MIN_SAFE_INTEGER);
     requireWhole('maxSteps', this.#maxSteps, 1);
     if (settle) requireWhole('settle.rounds', settle.rounds);
@@ -769,7 +769,7 @@ class Run {
 
   /** Everything about the experiment that is data rather than code. */
   #describe(plan: readonly PlannedOp[]): Json {
-    const { name, seed, nodes, faults, network, settle } = this.#experiment;
+    const { name, seed, nodes, faults = [], network, settle } = this.#experiment;
     const { timers, invariants, allowStrays, only } = this.#experiment;
     return snapshot({
       name,
@@ -783,7 +783,7 @@ class Run {
         window,
       })),
       network: network && {
-        faults: network.faults.map(({ policy: { kind, params }, match, window }) => ({
+        faults: (network.faults ?? []).map(({ policy: { kind, params }, match, window }) => ({
           kind,
           params,
           match: match && { ...match, url: match.url && patternSource(match.url) },

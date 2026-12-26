@@ -27,7 +27,7 @@ export interface Link {
 }
 
 /** Zero deliveries = drop. Two or more = duplicate. */
-export interface Verdict {
+export interface FaultVerdict {
   readonly deliveries: readonly { readonly delayMs: number }[];
   /** False keeps per-link order. True lets later messages pass this one. */
   readonly mayOvertake: boolean;
@@ -45,7 +45,7 @@ export interface FaultPolicy {
   readonly kind: string;
   /** Plain data, stored in the trace so a run can be described and replayed. */
   readonly params: Json;
-  apply(current: Verdict, context: FaultContext, rng: Rng): Verdict;
+  apply(current: FaultVerdict, context: FaultContext, rng: Rng): FaultVerdict;
 }
 
 /**
@@ -177,12 +177,12 @@ export interface OpRecord extends PlannedOp {
   readonly outcome: OpOutcome;
 }
 
-export interface History {
+export interface RunHistory {
   /** Latest observed state of every node, without closed tabs. A consistent snapshot. */
   readonly states: ReadonlyMap<NodeId, Json>;
   /** Latest observed state of the server. Null without `observeServer`. */
   readonly server: Json;
-  readonly ops: readonly OpRecord[];
+  readonly operations: readonly OpRecord[];
   readonly events: readonly TraceEvent[];
 }
 
@@ -191,7 +191,7 @@ export interface Invariant {
   /** `always`: after every step. `final`: once, after settling. */
   readonly when: 'always' | 'final';
   /** Returns null when it holds, otherwise an explanation. */
-  check(history: History): string | null;
+  check(history: RunHistory): string | null;
 }
 
 export interface Only {
@@ -210,14 +210,14 @@ export interface Experiment {
   readonly nodes: readonly NodeId[];
   /** Expanded in full before the run, so the plan is plain data. */
   readonly workload: (rng: Rng, nodes: readonly NodeId[]) => readonly PlannedOp[];
-  /** Applied in order, each transforming the previous rule's verdict. */
-  readonly faults: readonly FaultRule[];
+  /** Applied in order, each transforming the previous rule's verdict. Default: none. */
+  readonly faults?: readonly FaultRule[];
   readonly network?: {
     /**
      * Like `faults`, but for HTTP requests. Requests may always overtake each other, and
      * `duplicate` is not allowed, since browsers never send a request twice.
      */
-    readonly faults: readonly NetworkRule[];
+    readonly faults?: readonly NetworkRule[];
   };
   readonly settle?: { readonly op: string; readonly rounds: number };
   /** Repeats a small part of a run, usually one that `shrinkExperiment` found. */

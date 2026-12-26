@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   compareTraces,
   converged,
-  createRng,
   delay,
   drop,
   duplicate,
@@ -17,6 +16,7 @@ import {
   type Only,
   type RunResult,
 } from '../src/index.js';
+import { createRng } from '../src/rng.js';
 import {
   createMemoryHost,
   type MemoryApp,
@@ -49,7 +49,7 @@ const draft = (seed: number): Case => {
     let timer: { clear(): void } | undefined;
     const channel = open('draft', (received) => (lines = received as Json[]));
     return {
-      ops: {
+      operations: {
         write(text) {
           lines = [...lines, text];
           timer?.clear();
@@ -62,9 +62,9 @@ const draft = (seed: number): Case => {
   const everyLine: Invariant = {
     name: 'everyLine',
     when: 'final',
-    check: ({ states, ops }) =>
+    check: ({ states, operations }) =>
       [...states.values()].every((lines) =>
-        ops.every(({ args }) => (lines as Json[]).includes(args!)),
+        operations.every(({ args }) => (lines as Json[]).includes(args!)),
       )
         ? null
         : 'a line is missing',
@@ -102,19 +102,19 @@ const orders = (seed: number): Case => {
           () => setTimer(place, 1000),
         );
       };
-      return { ops: { order: place }, observe: () => book.filter((n) => n === node).length };
+      return { operations: { order: place }, observe: () => book.filter((n) => n === node).length };
     };
     const server = ({ body = null }: MemoryRequest) => {
       book.push(body);
       return { status: 201 };
     };
-    return runExperiment(experiment, createMemoryHost(app, undefined, { server }));
+    return runExperiment(experiment, createMemoryHost(app, { server }));
   };
   const oneOrderPerClick: Invariant = {
     name: 'oneOrderPerClick',
     when: 'final',
-    check: ({ states, ops }) =>
-      [...states].every(([node, n]) => n === ops.filter((op) => op.node === node).length)
+    check: ({ states, operations }) =>
+      [...states].every(([node, n]) => n === operations.filter((op) => op.node === node).length)
         ? null
         : 'ordered twice',
   };
@@ -290,7 +290,7 @@ describe('shrinking', () => {
     const fewOps: Invariant = {
       name: 'fewOps',
       when: 'final',
-      check: ({ ops }) => (ops.length < 15 ? 'too few' : null),
+      check: ({ operations }) => (operations.length < 15 ? 'too few' : null),
     };
     const invariants = [...experiment.invariants, fewOps];
     const { original, smallest } = await shrinkExperiment({ ...experiment, invariants }, run);

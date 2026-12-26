@@ -1,0 +1,250 @@
+export assertPassed: (result: RunResult, options?: ReportOptions) => void;
+
+export compareTraces: (expected: Trace, actual: Trace) => TraceComparison;
+
+export converged: (select?: (state: Json) => Json) => Invariant;
+
+export delay: (params: { readonly minMs: number; readonly maxMs: number; readonly probability?: number; }) => FaultPolicy;
+
+export drop: (params: { readonly probability: number; }) => FaultPolicy;
+
+export duplicate: (params: { readonly probability: number; readonly gapMs?: number; }) => FaultPolicy;
+
+export formatComparison: (comparison: TraceComparison) => string;
+
+export formatHtmlReport: (result: RunResult, { traceFile }?: { readonly traceFile?: string; }) => string;
+
+export formatReport: (result: RunResult, options?: ReportOptions) => string;
+
+export formatTimeline: ({ header, events }: Pick<Trace, "header" | "events">, { last, before }?: TimelineOptions) => string;
+
+export interface Experiment {
+    readonly name: string;
+    readonly seed: number;
+    readonly nodes: readonly NodeId[];
+    readonly workload: (rng: Rng, nodes: readonly NodeId[]) => readonly PlannedOp[];
+    readonly faults?: readonly FaultRule[];
+    readonly network?: {
+        readonly faults?: readonly NetworkRule[];
+    };
+    readonly settle?: {
+        readonly op: string;
+        readonly rounds: number;
+    };
+    readonly only?: Only;
+    readonly timers?: {
+        readonly runForMs?: number;
+        readonly settleForMs?: number;
+    };
+    readonly invariants: readonly Invariant[];
+    readonly maxSteps?: number;
+    readonly allowStrays?: boolean;
+}
+
+export interface FaultContext {
+    readonly link: Link;
+    readonly index: number;
+    readonly nowMs: number;
+}
+
+export interface FaultPolicy {
+    readonly kind: string;
+    readonly params: Json;
+    apply(current: FaultVerdict, context: FaultContext, rng: Rng): FaultVerdict;
+}
+
+export interface FaultRule {
+    readonly policy: FaultPolicy;
+    readonly match?: Partial<Link>;
+    readonly window?: {
+        readonly fromMs: number;
+        readonly untilMs: number;
+    };
+}
+
+export interface FaultVerdict {
+    readonly deliveries: readonly {
+        readonly delayMs: number;
+    }[];
+    readonly mayOvertake: boolean;
+}
+
+export interface Invariant {
+    readonly name: string;
+    readonly when: 'always' | 'final';
+    check(history: RunHistory): string | null;
+}
+
+export interface Link {
+    readonly from: NodeId;
+    readonly to: NodeId;
+    readonly channel: string;
+}
+
+export interface NetworkRule extends Omit<FaultRule, 'match'> {
+    readonly match?: {
+        readonly node?: NodeId;
+        readonly leg?: RequestLeg;
+        readonly method?: string;
+        readonly url?: UrlPattern;
+    };
+}
+
+export interface Only {
+    readonly operations: readonly PlannedOp[];
+    readonly faults: readonly FaultId[];
+}
+
+export interface OpRecord extends PlannedOp {
+    readonly outcome: OpOutcome;
+}
+
+export interface PlannedOp {
+    readonly atMs: number;
+    readonly node: NodeId;
+    readonly op: string;
+    readonly args?: Json;
+}
+
+export interface ReportOptions {
+    readonly traceFile?: string;
+    readonly lines?: number;
+}
+
+export interface Rng {
+    next(): number;
+    int(min: number, max: number): number;
+}
+
+export interface RunHistory {
+    readonly states: ReadonlyMap<NodeId, Json>;
+    readonly server: Json;
+    readonly operations: readonly OpRecord[];
+    readonly events: readonly TraceEvent[];
+}
+
+export interface RunResult {
+    readonly verdict: RunVerdict;
+    readonly violations: readonly Violation[];
+    readonly problems: readonly string[];
+    readonly waitingTimers: readonly WaitingTimer[];
+    readonly unheardEvents: readonly UnheardEvent[];
+    readonly faults: readonly FaultId[];
+    readonly shrunkFrom?: ShrunkFrom;
+    readonly trace: Trace;
+}
+
+export interface ShrinkOptions {
+    readonly maxRuns?: number;
+}
+
+export interface Shrunk<Result extends RunResult = RunResult> {
+    readonly original: Result;
+    readonly smallest: Result;
+    readonly only: Only;
+}
+
+export interface ShrunkFrom {
+    readonly operations: number;
+    readonly faults: number;
+    readonly runs: number;
+    readonly stoppedEarly: boolean;
+}
+
+export interface TimelineOptions {
+    readonly last?: number;
+    readonly before?: number;
+}
+
+export interface Trace {
+    readonly formatVersion: 1;
+    readonly header: {
+        readonly experiment: string;
+        readonly seed: number;
+        readonly config: Json;
+        readonly environment: Json;
+    };
+    readonly events: readonly TraceEvent[];
+    readonly hash: string;
+}
+
+export interface TraceEvent {
+    readonly seq: number;
+    readonly atMs: number;
+    readonly node?: NodeId;
+    readonly cause?: number;
+    readonly type: TraceEventType;
+    readonly data: Json;
+}
+
+export interface UnheardEvent {
+    readonly seq: number;
+    readonly atMs: number;
+    readonly node: NodeId;
+    readonly name: string;
+    readonly nextListener: {
+        readonly node: NodeId;
+        readonly atMs: number;
+    } | null;
+}
+
+export interface Violation {
+    readonly invariant: string;
+    readonly message: string;
+    readonly seq: number;
+}
+
+export interface WaitingTimer {
+    readonly timer: TimerId;
+    readonly node: NodeId;
+    readonly dueMs: number;
+}
+
+export isolate: (node: NodeId, window?: FaultRule["window"]) => readonly FaultRule[];
+
+export noUncaughtErrors: () => Invariant;
+
+export parseTrace: (text: string) => Trace;
+
+export reorder: (params: { readonly probability: number; readonly maxDelayMs: number; }) => FaultPolicy;
+
+export runExperiment: (experiment: Experiment, host: NodeHost) => Promise<RunResult>;
+
+export serializeTrace: ({ events, ...head }: Trace) => string;
+
+export shrinkExperiment: <Result extends RunResult>(experiment: Experiment, run: (experiment: Experiment) => Promise<Result>, { maxRuns }?: ShrinkOptions) => Promise<Shrunk<Result>>;
+
+export type FaultId = string;
+
+export type Json = null | boolean | number | string | readonly Json[] | {
+    readonly [key: string]: Json;
+};
+
+export type NodeId = string;
+
+export type OpOutcome = {
+    readonly status: 'ok';
+    readonly value?: Json;
+} | {
+    readonly status: 'failed' | 'unknown';
+    readonly reason: string;
+};
+
+export type RequestLeg = 'request' | 'response';
+
+export type RunVerdict = 'passed' | 'failed' | 'inconclusive' | 'errored';
+
+export type TimerId = string;
+
+export type TraceComparison = {
+    readonly identical: true;
+} | {
+    readonly identical: false;
+    readonly at: number;
+    readonly expected: TraceEvent | undefined;
+    readonly actual: TraceEvent | undefined;
+};
+
+export type TraceEventType = 'experiment.started' | 'phase.entered' | 'experiment.completed' | 'node.registered' | 'node.stopped' | 'node.closed' | 'node.opened' | 'node.error' | 'node.unmanaged' | 'endpoint.opened' | 'endpoint.closed' | 'op.invoked' | 'op.completed' | 'message.sent' | 'message.scheduled' | 'message.dropped' | 'message.duplicated' | 'message.received' | 'message.undeliverable' | 'message.stray' | 'timer.set' | 'timer.cleared' | 'timer.fired' | 'event.sent' | 'event.received' | 'listener.added' | 'request.sent' | 'request.scheduled' | 'request.dropped' | 'request.handled' | 'request.answered' | 'request.failed' | 'request.aborted' | 'state.changed' | 'server.changed' | 'invariant.violated';
+
+export type UrlPattern = string | RegExp;

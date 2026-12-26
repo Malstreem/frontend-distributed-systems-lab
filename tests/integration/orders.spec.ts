@@ -14,13 +14,13 @@ import { expect, test, type PageExperiment, type PageRunResult } from '@frontqua
 const oneOrderPerClick: Invariant = {
   name: 'oneOrderPerClick',
   when: 'final',
-  check({ states, server, ops }) {
+  check({ states, server, operations }) {
     const book = server as unknown as readonly Order[];
     // Whether a closed tab will send its order again is not known yet.
     const problems = [...states.keys()].flatMap((customer) => {
       const ordered = book.filter((order) => order.customer === customer).map(({ item }) => item);
       return (
-        ops
+        operations
           .filter(({ node, op }) => node === customer && op === 'order')
           // Nobody can click in a closed tab.
           .filter(({ outcome }) => outcome.status === 'ok')

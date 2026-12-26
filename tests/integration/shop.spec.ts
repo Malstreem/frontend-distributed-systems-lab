@@ -11,8 +11,8 @@ import { expect, test, type PageExperiment, type PageRunResult } from '@frontqua
 const everyItemInCart: Invariant = {
   name: 'everyItemInCart',
   when: 'final',
-  check({ states, ops }) {
-    const added = ops.filter(({ op, outcome }) => op === 'add' && outcome.status === 'ok');
+  check({ states, operations }) {
+    const added = operations.filter(({ op, outcome }) => op === 'add' && outcome.status === 'ok');
     const expected = added.map(({ args }) => args).join(', ');
     const shown = (states.get('cart') as string[]).join(', ');
     return shown === expected ? null : `added [${expected}], the cart shows [${shown}]`;

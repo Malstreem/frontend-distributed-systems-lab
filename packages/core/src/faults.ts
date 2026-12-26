@@ -1,9 +1,9 @@
 import { stableStringify } from './json.js';
 import { createRng } from './rng.js';
 import type { NodeId } from './protocol.js';
-import type { FaultContext, FaultPolicy, FaultRule, Link, Verdict } from './types.js';
+import type { FaultContext, FaultPolicy, FaultRule, Link, FaultVerdict } from './types.js';
 
-export const DELIVER_NOW: Verdict = { deliveries: [{ delayMs: 0 }], mayOvertake: false };
+export const DELIVER_NOW: FaultVerdict = { deliveries: [{ delayMs: 0 }], mayOvertake: false };
 
 /**
  * Adds latency. Messages on one link still arrive in the order they were sent. With a
@@ -91,7 +91,7 @@ export function isolate(node: NodeId, window?: FaultRule['window']): readonly Fa
   }));
 }
 
-export interface Decision extends Verdict {
+export interface Decision extends FaultVerdict {
   /** Rules that changed the outcome, as `<rule index>:<policy kind>`. */
   readonly by: readonly string[];
   /** When a dropped message would have arrived, going by the rules before the drop. */
@@ -139,7 +139,7 @@ export function matchesLink({ match = {} }: FaultRule, link: Link): boolean {
   );
 }
 
-function postpone(verdict: Verdict, byMs: number): Verdict['deliveries'] {
+function postpone(verdict: FaultVerdict, byMs: number): FaultVerdict['deliveries'] {
   return verdict.deliveries.map(({ delayMs }) => ({ delayMs: delayMs + byMs }));
 }
 

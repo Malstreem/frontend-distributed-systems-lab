@@ -49,11 +49,11 @@ function mustRun(what: string, command: string, cwd?: string): void {
   console.log(`ok  ${what}`);
 }
 
-/** A piece of code or a sample from the README, by the text before it. */
-function sample(after: string): string {
-  const [, rest] = read('README.md').split(after);
+/** A piece of code or a sample from a README, by the text before it. */
+function sample(after: string, readme = 'README.md'): string {
+  const [, rest] = read(readme).split(after);
   const code = rest && /```\w+\n([\s\S]*?)```/.exec(rest)?.[1];
-  if (!code) throw new Error(`The README has no sample after "${after}"`);
+  if (!code) throw new Error(`${readme} has no sample after "${after}"`);
   return code;
 }
 
@@ -72,14 +72,16 @@ function install(): void {
     JSON.stringify({
       type: 'module',
       devDependencies: {
-        '@frontquake/core': 'file:core.tgz',
         '@frontquake/playwright': 'file:playwright.tgz',
         '@playwright/test': used['@playwright/test'],
         '@types/node': tools['@types/node'],
         typescript: tools['typescript'],
       },
-      // Users do not install this one themselves. It has to come with the others.
-      overrides: { '@frontquake/browser': 'file:browser.tgz' },
+      // Users do not install these themselves. They have to come with the first.
+      overrides: {
+        '@frontquake/browser': 'file:browser.tgz',
+        '@frontquake/core': 'file:core.tgz',
+      },
     }),
   );
   mustRun('install with npm', 'npm install --no-audit --no-fund');
@@ -110,7 +112,7 @@ function checkTypes(): void {
       include: ['*.ts', 'tests'],
     }),
   );
-  mustRun(`types of ${entries.join(', ')} and of the README's test`, 'npx tsc');
+  mustRun(`types of ${entries.join(', ')} and of the tests in the READMEs`, 'npx tsc');
 }
 
 function followReadme(): void {
@@ -120,6 +122,11 @@ function followReadme(): void {
   mkdirSync(join(folder, 'tests'));
   writeFileSync(join(folder, 'tests/first.spec.ts'), test);
   writeFileSync(join(folder, 'tests/broken.spec.ts'), broken);
+  // Only its types are checked, because the app that it describes does not exist.
+  writeFileSync(
+    join(folder, 'cart.ts'),
+    sample('## A first test', 'packages/playwright/README.md'),
+  );
   // A copy, because Vite does not serve a project twice and other tests may be running.
   const counter = join(root, 'examples/multi-tab-counter');
   const site = join(folder, 'site');
@@ -148,8 +155,20 @@ export default defineConfig(${JSON.stringify({ testDir: 'tests', reporter: 'line
   console.log("ok  the README's broken counter fails with the report it shows");
 }
 
+function followCoreReadme(): void {
+  const readme = 'packages/core/README.md';
+  writeFileSync(join(folder, 'demo.mjs'), sample('Save this as `demo.mjs`', readme));
+  const { output } = run('node demo.mjs');
+  const expected = sample('Run it with `node demo.mjs`', readme);
+  if (output.trim() !== expected.trim()) {
+    throw new Error(`${readme} shows another output than the real one:\n${output}`);
+  }
+  console.log('ok  the example of core prints what its README shows');
+}
+
 try {
   install();
+  followCoreReadme();
   followReadme();
 } finally {
   rmSync(folder, { recursive: true, force: true, maxRetries: 5 });

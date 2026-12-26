@@ -11,11 +11,11 @@ import {
   type Experiment,
   type FaultRule,
   type Json,
-  type NodeHost,
   type PlannedOp,
   type RunResult,
   type TraceEventType,
 } from '../src/index.js';
+import type { NodeHost } from '../src/host.js';
 import {
   createMemoryHost,
   type MemoryApp,
@@ -70,7 +70,7 @@ const debounced: CreateApp = ({ setTimer, now }) => {
   const saves: Json[] = [];
   let timer: MemoryTimer | undefined;
   return {
-    ops: {
+    operations: {
       type(text) {
         timer?.clear();
         timer = setTimer(() => saves.push([now(), text]), 300);
@@ -90,7 +90,7 @@ const polling =
       channel.post(++polls);
       setTimer(poll, everyMs);
     };
-    return { ops: { start: poll }, observe: () => polls };
+    return { operations: { start: poll }, observe: () => polls };
   };
 
 /** A correct counter that never sends on a click, only from a timer. */
@@ -109,7 +109,7 @@ const gossiping =
     };
     setTimer(gossip, everyMs);
     return {
-      ops: { increment: () => void (counts[node] = (counts[node] ?? 0) + 1) },
+      operations: { increment: () => void (counts[node] = (counts[node] ?? 0) + 1) },
       observe: () => Object.values(counts).reduce((sum, count) => sum + count, 0),
     };
   };
@@ -130,7 +130,10 @@ describe('timers', () => {
     const cancelled: CreateApp = ({ setTimer }) => {
       let timer: MemoryTimer;
       return {
-        ops: { set: () => void (timer = setTimer(() => {}, 300)), cancel: () => timer.clear() },
+        operations: {
+          set: () => void (timer = setTimer(() => {}, 300)),
+          cancel: () => timer.clear(),
+        },
         observe: () => null,
       };
     };
@@ -143,7 +146,7 @@ describe('timers', () => {
       const log: string[] = [];
       const channel = open('c', (message) => log.push(`received ${message}`));
       return {
-        ops: {
+        operations: {
           start() {
             setTimer(() => log.push('timer 10'), 10);
             setTimer(() => log.push('timer 40'), 40);
@@ -175,7 +178,7 @@ describe('timers', () => {
 
   it('report an error in the callback as an application error', async () => {
     const failing: CreateApp = ({ setTimer }) => ({
-      ops: {
+      operations: {
         set: () =>
           void setTimer(() => {
             throw new Error('late');
@@ -192,7 +195,7 @@ describe('timers', () => {
     const fetching: CreateApp = ({ defer, setTimer }) => {
       let done = 0;
       return {
-        ops: { load: () => defer(() => void setTimer(() => done++, 50)) },
+        operations: { load: () => defer(() => void setTimer(() => done++, 50)) },
         observe: () => done,
       };
     };
@@ -260,7 +263,7 @@ describe('the end of a run with timers', () => {
 
   it('lists timers that never got their turn, earliest first, without failing the run', async () => {
     const retrying: CreateApp = ({ setTimer }) => ({
-      ops: {
+      operations: {
         fail() {
           setTimer(() => {}, 30_000);
           setTimer(() => {}, 20_000);

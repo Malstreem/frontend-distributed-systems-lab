@@ -14,9 +14,9 @@ import { expect, test, type PageExperiment, type PageRunResult } from '@frontqua
 const everyLineOnce: Invariant = {
   name: 'everyLineOnce',
   when: 'final',
-  check({ states, ops }) {
+  check({ states, operations }) {
     const problems = [...states].flatMap(([tab, lines]) =>
-      ops.flatMap(({ args }) => {
+      operations.flatMap(({ args }) => {
         const times = (lines as string[]).filter((line) => line === args).length;
         if (times === 1) return [];
         return times === 0 ? `${tab} misses "${args}"` : `${tab} repeats "${args}"`;

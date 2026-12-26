@@ -13,11 +13,11 @@ import {
   type Invariant,
   type Json,
   type NetworkRule,
-  type NodeHost,
   type PlannedOp,
   type RunResult,
   type TraceEventType,
 } from '../src/index.js';
+import type { NodeHost } from '../src/host.js';
 import {
   createMemoryHost,
   type MemoryAnswer,
@@ -52,7 +52,7 @@ const run = (
     change?: (host: NodeHost) => void;
   } = {},
 ) => {
-  const host = createMemoryHost(app, undefined, { server });
+  const host = createMemoryHost(app, { server });
   change(host);
   return runExperiment(
     {
@@ -89,7 +89,7 @@ const client: CreateApp = ({ request, now }) => {
   const log: Json[] = [];
   const pending: MemoryPendingRequest[] = [];
   return {
-    ops: {
+    operations: {
       get(path) {
         pending.push(
           request(
@@ -203,7 +203,7 @@ describe('requests', () => {
 
   it('report a failure that nothing handles as an application error', async () => {
     const careless: CreateApp = ({ request }) => ({
-      ops: { get: () => void request({ url: API }, () => {}) },
+      operations: { get: () => void request({ url: API }, () => {}) },
       observe: () => null,
     });
     const result = await run(careless, [op(0, 'get')], [{ policy: lose }]);
@@ -233,7 +233,7 @@ describe('requests', () => {
         void request({ url: API }, () => {
           if (++steps < 3) setTimer(next, 100);
         });
-      return { ops: { start: next }, observe: () => steps };
+      return { operations: { start: next }, observe: () => steps };
     };
     const slow = [{ policy: always(500) }];
     const timers = { runForMs: 0, settleForMs: 0 };
@@ -246,10 +246,10 @@ describe('requests', () => {
 
   it('are answered even if timers past the limit have to fire first', async () => {
     const polling: CreateApp = (context) => {
-      const { ops, observe } = client(context);
+      const { operations, observe } = client(context);
       const poll = () => void context.setTimer(poll, 100);
       poll();
-      return { ops, observe };
+      return { operations, observe };
     };
     const timers = { runForMs: 0, settleForMs: 0 };
     const slow = [{ policy: always(250), match: { leg: 'request' } as const }];
@@ -261,7 +261,7 @@ describe('requests', () => {
   it('may change what a node shows before the answer arrives', async () => {
     let orders = 0;
     const watching: CreateApp = ({ request }) => ({
-      ops: { order: () => void request({ url: API, method: 'POST' }, () => {}) },
+      operations: { order: () => void request({ url: API, method: 'POST' }, () => {}) },
       observe: () => orders,
     });
     const server: Server = () => ({ status: 200, body: ++orders });
@@ -275,7 +275,7 @@ describe('requests', () => {
     const late: CreateApp = ({ request, setTimer }) => {
       let answered = 0;
       return {
-        ops: {
+        operations: {
           start() {
             setTimer(() => void request({ url: API }, () => answered++), 10);
             setTimer(() => {}, 10);
@@ -295,7 +295,7 @@ describe('requests', () => {
     const stray: CreateApp = ({ defer, request }) => {
       let done = 0;
       return {
-        ops: { go: () => defer(() => void request({ url: API }, () => done++)) },
+        operations: { go: () => defer(() => void request({ url: API }, () => done++)) },
         observe: () => done,
       };
     };
@@ -308,7 +308,7 @@ describe('requests', () => {
   it('count as steps', async () => {
     const forever: CreateApp = ({ request }) => {
       const next = () => void request({ url: API }, next);
-      return { ops: { start: next }, observe: () => null };
+      return { operations: { start: next }, observe: () => null };
     };
     const result = await run(forever, [op(0, 'start')], [], { maxSteps: 40 });
     expect(result).toMatchObject({ verdict: 'inconclusive', problems: ['Stopped after 40 steps'] });
@@ -349,8 +349,8 @@ describe('rules for requests', () => {
     expect(lost(result)).toEqual(['a /2 request']);
 
     const settling: CreateApp = (context) => {
-      const { ops, observe } = client(context);
-      return { ops: { sync: () => ops['get']!('/sync') }, observe };
+      const { operations, observe } = client(context);
+      return { operations: { sync: () => operations['get']!('/sync') }, observe };
     };
     const calm = await run(settling, [], [{ policy: lose }], { settle: { op: 'sync', rounds: 1 } });
     expect(finalState(calm)).toEqual([[0, 200, '/sync']]);
@@ -358,9 +358,9 @@ describe('rules for requests', () => {
 
   it('leave messages alone, and the other way round', async () => {
     const talking: CreateApp = (context) => {
-      const { ops, observe } = client(context);
+      const { operations, observe } = client(context);
       const channel = context.open('c', () => {});
-      return { ops: { ...ops, say: () => channel.post('hi') }, observe };
+      return { operations: { ...operations, say: () => channel.post('hi') }, observe };
     };
     const plan = [op(0, 'get', '/x'), op(0, 'say')];
     const nodes = ['a', 'b'];
@@ -473,7 +473,7 @@ const ordering =
         () => setTimer(() => order(key), 1000),
       );
     };
-    return { ops: { order: () => order(`key ${++keys}`) }, observe: () => state };
+    return { operations: { order: () => order(`key ${++keys}`) }, observe: () => state };
   };
 
 const shop = (safe: boolean, seed: number, faults: readonly NetworkRule[]) => {
@@ -485,8 +485,10 @@ const shop = (safe: boolean, seed: number, faults: readonly NetworkRule[]) => {
   const oneOrderPerClick: Invariant = {
     name: 'oneOrderPerClick',
     when: 'final',
-    check: ({ ops }) =>
-      ops.length === orders.length ? null : `${ops.length} click, ${orders.length} orders`,
+    check: ({ operations }) =>
+      operations.length === orders.length
+        ? null
+        : `${operations.length} click, ${orders.length} orders`,
   };
   const invariants = [oneOrderPerClick];
   return run(ordering(safe), [op(0, 'order')], faults, { seed, server, invariants });
@@ -530,11 +532,16 @@ describe('properties of requests under any combination of faults', () => {
   const requests = (
     seed: number,
     faults: readonly NetworkRule[],
-    ops: { atMs: number; path: string }[],
+    operations: { atMs: number; path: string }[],
   ) =>
-    run(client, [...ops.map(({ atMs, path }) => op(atMs, 'get', path)), op(300, 'abort')], faults, {
-      seed,
-    });
+    run(
+      client,
+      [...operations.map(({ atMs, path }) => op(atMs, 'get', path)), op(300, 'abort')],
+      faults,
+      {
+        seed,
+      },
+    );
 
   it('orders exactly once if the retry carries the same key', async () => {
     await fc.assert(
@@ -547,8 +554,8 @@ describe('properties of requests under any combination of faults', () => {
 
   it('answers, fails or aborts every request exactly once, and in time', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer(), rules, plan, async (seed, faults, ops) => {
-        const result = await requests(seed, faults, ops);
+      fc.asyncProperty(fc.integer(), rules, plan, async (seed, faults, operations) => {
+        const result = await requests(seed, faults, operations);
         expect(result.problems).toEqual([]);
         const due = new Map<string, number>();
         const ended: string[] = [];
@@ -577,9 +584,9 @@ describe('properties of requests under any combination of faults', () => {
 
   it('gives one trace per seed', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer(), rules, plan, async (seed, faults, ops) => {
-        const first = await requests(seed, faults, ops);
-        const second = await requests(seed, faults, ops);
+      fc.asyncProperty(fc.integer(), rules, plan, async (seed, faults, operations) => {
+        const first = await requests(seed, faults, operations);
+        const second = await requests(seed, faults, operations);
         expect(second.trace.events).toEqual(first.trace.events);
       }),
     );

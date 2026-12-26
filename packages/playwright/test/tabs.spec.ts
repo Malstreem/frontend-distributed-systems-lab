@@ -277,8 +277,8 @@ test('is refused for apps that share a page', async ({ frontquake }) => {
 const everyLineKept: Invariant = {
   name: 'everyLineKept',
   when: 'final',
-  check: ({ states, ops }) =>
-    ops.every(({ node, op: name, args, outcome }) => {
+  check: ({ states, operations }) =>
+    operations.every(({ node, op: name, args, outcome }) => {
       const state = states.get(node) as unknown as State | undefined;
       return (
         name !== 'write' || outcome.status !== 'ok' || !state || state.lines.includes(String(args))

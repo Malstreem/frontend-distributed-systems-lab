@@ -18,6 +18,7 @@ The ones that are expensive to reverse are **D1, D2, D5 and D7**.
 | [D10](#d10-losing-control-gives-inconclusive) | Losing control gives `inconclusive` |
 | [D11](#d11-minimal-tooling) | Minimal tooling |
 | [D12](#d12-apache-20-licence) | Apache-2.0 licence |
+| [D13](#d13-what-the-api-promises) | What the API promises |
 
 ## D1. A central coordinator makes every decision
 
@@ -173,3 +174,20 @@ An experiment can opt out with `allowStrays: true`.
 **Trade-offs accepted.** A longer text, and users who redistribute changed files must say so.
 
 **Reconsider if** a dependency or a contribution comes with incompatible terms. Released versions keep their licence, and later changes may need every contributor's agreement.
+
+## D13. What the API promises
+
+**Choice.** Three entries are public: `@frontquake/playwright`, `@frontquake/core` and `@frontquake/core/testing`. Until 1.0, only a minor version may break them. `core/host`, `core/protocol` and `@frontquake/browser` are internal. A test in `tests/architecture` compares the public entries with a list in `tests/architecture/api`, so every change to them shows up in a review.
+
+**Why.** Before, `core` exported its whole protocol, so any change to how a page is controlled would have broken the promise. The review before 0.1 also changed what would be costly to change later:
+
+- **`frontquake.check` is new.** `run` does not throw, so a test that forgot `assertPassed` passed whatever happened.
+- **`@frontquake/playwright` exports all of `core`**, so that a test needs one package and one import.
+- **One word for one thing**: `operations` everywhere, not also `ops`. `History` was also the name of a browser type, so without an import, code still compiled with the wrong one.
+- **`faults` is optional**, because many tests of microfrontends have none.
+
+**Alternatives.** *Let `run` throw*: safe too, but trying many seeds and expecting failures need the result. *API Extractor*: does more, but is one more tool with its own settings. About 100 lines and the TypeScript compiler are enough here.
+
+**Trade-offs accepted.** Someone who writes a host of their own gets no stability yet.
+
+**Reconsider if** others write hosts. Then `core/host` needs a promise too.

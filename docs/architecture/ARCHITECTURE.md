@@ -86,6 +86,7 @@ flowchart TD
 | No randomness except from the seed. No real time in `core` | ESLint |
 | No dynamic imports in packages, which would avoid the import rules | ESLint |
 | No new package or runtime dependency without a decision | `tests/architecture` |
+| No unnoticed change to the public API, see [D13](DECISIONS.md#d13-what-the-api-promises) | `tests/architecture` |
 
 `tests/architecture` also breaks each lint rule on purpose, so a rule that stops matching fails the build. `pnpm check:architecture` runs the lint rules and these tests. The compiler settings are checked by `pnpm typecheck`.
 
@@ -246,11 +247,10 @@ Notes:
 ### Developer-facing API
 
 ```ts
-import { test, expect } from '@frontquake/playwright';
-import { converged, delay, drop } from '@frontquake/core';
+import { converged, delay, drop, test } from '@frontquake/playwright';
 
 test('counter converges after message loss', async ({ frontquake }) => {
-  const result = await frontquake.run({
+  await frontquake.check({
     name: 'gcounter-drop',
     seed: 42,
     url: (tab) => `/?variant=gcounter&tab=${tab}`,
@@ -269,7 +269,6 @@ test('counter converges after message loss', async ({ frontquake }) => {
     settle: { op: 'sync', rounds: 1 },
     invariants: [converged()],
   });
-  expect(result.verdict).toBe('passed');
 });
 ```
 
@@ -314,7 +313,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 | Now (MVP) | Next, in this order | Later |
 |---|---|---|
 | Core loop, clock, RNG, faults, trace, invariants | 1. Virtual timers (done) | Workers, SharedWorkers |
-| In-memory host | 2. Microfrontends on one page (done), then freeze the API | WebSocket, `localStorage` adapters |
+| In-memory host | 2. Microfrontends on one page (done), then freeze the API (done) | WebSocket, `localStorage` adapters |
 | `BroadcastChannel` shim | 3. Network requests (done), then shrinking (done) | Comparing two runs, CLI, React helpers |
 | Playwright host and fixture | 4. Node crash, restart, partition (done) | Other ways to join microfrontends, such as Vite federation |
 

@@ -17,8 +17,10 @@ const html = `<!doctype html><title>counter</title><button>Add</button><output>0
 const allCounted: Invariant = {
   name: 'allCounted',
   when: 'final',
-  check: ({ states, ops }) =>
-    [...states.values()].every((total) => total === String(ops.length)) ? null : 'missed a click',
+  check: ({ states, operations }) =>
+    [...states.values()].every((total) => total === String(operations.length))
+      ? null
+      : 'missed a click',
 };
 
 const experiment = (overrides: Partial<PageExperiment> = {}): PageExperiment => ({

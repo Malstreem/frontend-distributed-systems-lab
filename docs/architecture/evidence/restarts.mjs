@@ -18,7 +18,7 @@ const note =
     let timer;
     const save = () => storage.set(node, lines);
     return {
-      ops: {
+      operations: {
         write(line) {
           lines = [...lines, line];
           timer?.clear();
@@ -34,8 +34,8 @@ const everyLineKept = {
   name: 'everyLineKept',
   when: 'final',
   // A tab that is still closed says nothing about what it kept.
-  check: ({ states, ops }) =>
-    ops.every(
+  check: ({ states, operations }) =>
+    operations.every(
       ({ node, op, args, outcome }) =>
         op !== 'write' ||
         !states.has(node) ||
@@ -67,7 +67,7 @@ const form =
     };
     if (variant !== 'forgets') for (const item of open()) send(item);
     return {
-      ops: {
+      operations: {
         order(item) {
           storage.set(node, [...open(), item]);
           send(item);
@@ -105,7 +105,7 @@ const election =
     };
     if (variant === 'notices silence') setTimer(beat, 300);
     return {
-      ops: {},
+      operations: {},
       leave: () => channel.post({ type: 'goodbye', from: node }),
       observe: () => leader,
     };
@@ -130,10 +130,10 @@ const slow = [{ policy: delay({ minMs: 0, maxMs: 50 }) }];
 const leaving = (how, rng, all, back) => {
   const node = all[rng.int(0, all.length - 1)];
   const atMs = rng.int(0, 2000);
-  const ops = how ? [{ atMs, node, op: how }] : [];
+  const operations = how ? [{ atMs, node, op: how }] : [];
   if (how && how !== 'reload' && back)
-    ops.push({ atMs: atMs + rng.int(1, 1000), node, op: 'open' });
-  return ops;
+    operations.push({ atMs: atMs + rng.int(1, 1000), node, op: 'open' });
+  return operations;
 };
 
 const experiments = {
@@ -163,8 +163,8 @@ const experiments = {
     const onceEach = {
       name: 'everyOrderOnce',
       when: 'final',
-      check({ ops }) {
-        for (const { op, args, outcome } of ops) {
+      check({ operations }) {
+        for (const { op, args, outcome } of operations) {
           if (op !== 'order' || outcome.status !== 'ok') continue;
           const count = book.filter(({ item }) => item === args).length;
           if (count !== 1) return `${args} was ordered ${count} times`;
@@ -193,7 +193,7 @@ const experiments = {
           if (!body.key || !book.some(({ key }) => key === body.key)) book.push(body);
           return { status: 201 };
         };
-        return runExperiment(experiment, createMemoryHost(form(variant), undefined, { server }));
+        return runExperiment(experiment, createMemoryHost(form(variant), { server }));
       },
     };
   },
@@ -240,7 +240,7 @@ for (const [app, names] of Object.entries(variants)) {
         if (result.verdict === 'failed' && how && seed <= 30) {
           const { only, smallest } = await shrinkExperiment(experiment, run);
           shrunk.push({
-            ops: only.operations.length,
+            operations: only.operations.length,
             faults: only.faults.length,
             runs: smallest.shrunkFrom.runs,
             keeps: only.operations.some(({ op }) => op === how),
@@ -260,7 +260,7 @@ console.log(
 );
 const mean = (key) => (shrunk.reduce((sum, item) => sum + item[key], 0) / shrunk.length).toFixed(1);
 console.log(
-  `Shrunk ${shrunk.length} failures: ${mean('ops')} operations and ${mean('faults')} faults left, ` +
+  `Shrunk ${shrunk.length} failures: ${mean('operations')} operations and ${mean('faults')} faults left, ` +
     `${mean('runs')} runs, ${shrunk.filter(({ keeps }) => keeps).length} still contain the tab going away, ${shrunk.filter(({ back }) => back).length} its return`,
 );
 
