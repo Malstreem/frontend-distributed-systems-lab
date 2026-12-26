@@ -123,11 +123,11 @@ function checkTypes(): void {
 }
 
 function followReadme(): void {
-  const test = sample('Save this as `tests/integration/first.spec.ts`');
-  const broken = test.replace('variant=gcounter', 'variant=absolute');
-  if (broken === test) throw new Error('The README no longer tells to change variant=gcounter');
+  const broken = sample('## Example');
+  const fixed = broken.replace('variant=absolute', 'variant=gcounter');
+  if (broken === fixed) throw new Error('The README no longer tells to change variant=absolute');
   mkdirSync(join(folder, 'tests'));
-  writeFileSync(join(folder, 'tests/first.spec.ts'), test);
+  writeFileSync(join(folder, 'tests/fixed.spec.ts'), fixed);
   writeFileSync(join(folder, 'tests/broken.spec.ts'), broken);
   // Only its types are checked, because the app that it describes does not exist.
   writeFileSync(
@@ -150,16 +150,15 @@ export default defineConfig(${JSON.stringify({ testDir: 'tests', reporter: 'line
 `,
   );
   checkTypes();
-  mustRun("the README's first test passes", 'npx playwright test first');
-
   const { ok, output } = run('npx playwright test broken');
-  if (ok) throw new Error('The broken counter in the README passes');
+  if (ok) throw new Error('The test in the README finds no bug');
   const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
-  const report = sample('but the test now fails with a report');
+  const report = sample('<summary>See the report</summary>');
   if (!flat(output).includes(flat(report))) {
     throw new Error(`The README shows another report than the real one:\n${output}`);
   }
-  console.log("ok  the README's broken counter fails with the report it shows");
+  console.log("ok  the README's test finds the bug, with the report it shows");
+  mustRun('it passes with the other counter, as the README says', 'npx playwright test fixed');
 }
 
 function followCoreReadme(): void {
