@@ -19,7 +19,7 @@ It does not cover:
 - **The `data` of trace events.** Invariants can use it, but the contents depend on the type of event and may change.
 - **What a seed does.** The same seed repeats a run with the same version. Another version may make other decisions from it, so an old trace can differ on replay.
 
-## 0.1.0 (not released yet)
+## 0.1.0
 
 The first version.
 

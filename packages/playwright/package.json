@@ -1,9 +1,27 @@
 {
   "name": "@frontquake/playwright",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Runs experiments on real pages. The main developer-facing API.",
+  "version": "0.1.0",
+  "description": "Finds timing bugs between browser tabs and microfrontends with Playwright, and replays them from a seed.",
+  "keywords": [
+    "playwright",
+    "testing",
+    "e2e",
+    "broadcastchannel",
+    "microfrontends",
+    "multi-tab",
+    "race-condition",
+    "fault-injection",
+    "deterministic"
+  ],
+  "homepage": "https://github.com/Malstreem/frontquake#readme",
+  "bugs": "https://github.com/Malstreem/frontquake/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Malstreem/frontquake.git",
+    "directory": "packages/playwright"
+  },
   "license": "Apache-2.0",
+  "author": "Arman",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -29,5 +47,11 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0"
+  },
+  "engines": {
+    "node": "^22.18.0 || >=24.11.0"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

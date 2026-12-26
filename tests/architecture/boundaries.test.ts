@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 interface Manifest {
+  readonly version: string;
+  readonly private?: boolean;
   readonly dependencies?: Record<string, string>;
   readonly peerDependencies?: Record<string, string>;
 }
@@ -36,6 +38,24 @@ describe('packages', () => {
       dependencies: Object.keys(dependencies).sort(),
       peerDependencies: Object.keys(peerDependencies).sort(),
     }).toEqual(expected);
+  });
+});
+
+describe('releases', () => {
+  const manifests = readdirSync(join(root, 'packages')).map((name) => manifest(`packages/${name}`));
+
+  it('have one version for all packages, which the changelog describes', () => {
+    const [version, ...others] = new Set(manifests.map((each) => each.version));
+    expect(others).toEqual([]);
+    expect(readFileSync(join(root, 'CHANGELOG.md'), 'utf8')).toContain(`\n## ${version}\n`);
+  });
+
+  it('contain only the packages', () => {
+    expect(manifests.some((each) => each.private)).toBe(false);
+    const others = ['examples', 'tests'].flatMap((folder) =>
+      readdirSync(join(root, folder)).map((name) => `${folder}/${name}`),
+    );
+    expect(['.', ...others].filter((path) => !manifest(path).private)).toEqual([]);
   });
 });
 

@@ -1,9 +1,20 @@
 {
   "name": "@frontquake/browser",
-  "version": "0.0.0",
-  "private": true,
-  "description": "In-page runtime: channel interception and step control. Uses only @frontquake/core/protocol.",
+  "version": "0.1.0",
+  "description": "The part of Frontquake that runs inside a page. Comes with @frontquake/playwright.",
+  "keywords": [
+    "testing",
+    "frontquake"
+  ],
+  "homepage": "https://github.com/Malstreem/frontquake#readme",
+  "bugs": "https://github.com/Malstreem/frontquake/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Malstreem/frontquake.git",
+    "directory": "packages/browser"
+  },
   "license": "Apache-2.0",
+  "author": "Arman",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -31,5 +42,8 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "vue": "^3.5.48"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
