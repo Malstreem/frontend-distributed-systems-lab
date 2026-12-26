@@ -1,9 +1,23 @@
 {
   "name": "@frontquake/core",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Deterministic experiment engine. No DOM or Node.js APIs.",
+  "version": "0.1.0",
+  "description": "The engine of Frontquake: repeatable experiments on nodes that exchange messages, with injected faults.",
+  "keywords": [
+    "testing",
+    "deterministic",
+    "simulation",
+    "fault-injection",
+    "distributed-systems"
+  ],
+  "homepage": "https://github.com/Malstreem/frontquake#readme",
+  "bugs": "https://github.com/Malstreem/frontquake/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Malstreem/frontquake.git",
+    "directory": "packages/core"
+  },
   "license": "Apache-2.0",
+  "author": "Arman",
   "type": "module",
   "sideEffects": false,
   "files": [
@@ -31,5 +45,8 @@
     "build": "tsup",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
     "test": "vitest run"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

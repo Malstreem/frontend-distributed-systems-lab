@@ -2,7 +2,7 @@
 
 A testing framework for frontend apps that run in more than one place at once, such as several browser tabs that keep each other in sync. It lets a test decide when each message between tabs arrives, lose or delay some of them on purpose, check that the app still behaves, and replay any failure from a seed.
 
-> **Status: before the first release.** Experiments run on real Chromium tabs, driven by Playwright. Nothing is published to npm yet. The API for version 0.1 is settled, and the [changelog](CHANGELOG.md) says what later versions may change.
+> **Status: early, version 0.1.** Experiments run on real Chromium tabs, driven by Playwright. The [changelog](CHANGELOG.md) says what later versions may change.
 
 ## The problem
 
@@ -44,7 +44,14 @@ Today, nodes are real Chromium pages talking over the native `BroadcastChannel`,
 
 ## Getting started
 
-The packages are not on npm yet, so for now you cannot install them in your own app. You can write experiments inside this repository, against the included example apps.
+To test your own app, install the package and follow [its README](packages/playwright/README.md):
+
+```sh
+npm install --save-dev @frontquake/playwright @playwright/test
+npx playwright install chromium
+```
+
+The steps below use this repository instead, because its example apps have bugs to find.
 
 ### 1. Install and build
 
@@ -466,6 +473,8 @@ Run `pnpm build` first, then any of these:
 | `pnpm format` | Formats the code |
 
 CI runs all of these for every pull request, and the test suites also on Windows.
+
+To release a version, set it in all three packages and describe it in the [changelog](CHANGELOG.md). Once that is merged, run `npm login` and then `pnpm run release` on an up-to-date `main`. If it stops halfway, run it again: versions that are already on npm are skipped.
 
 Packages use each other's build output, so run `pnpm build` again after changing one.
 

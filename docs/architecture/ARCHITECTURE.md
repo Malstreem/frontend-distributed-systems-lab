@@ -321,7 +321,7 @@ Compared with the proposal: `docs/concepts`, `docs/guides` and `docs/api` wait u
 
 **Need a decision before anything is published**
 
-- **Q2. Package scope.** Settled: the packages are named `@frontquake/*`, and the scope is registered on npm. They stay `private` until the first release.
+- **Q2. Package scope.** Settled: the packages are named `@frontquake/*`, and the scope is registered on npm. Version 0.1.0 is the first release.
 
 **Still open after the MVP**
 

@@ -6,6 +6,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -85,6 +86,12 @@ function install(): void {
     }),
   );
   mustRun('install with npm', 'npm install --no-audit --no-fund');
+  for (const name of names) {
+    for (const file of ['README.md', 'LICENSE']) {
+      const path = join(folder, 'node_modules/@frontquake', name, file);
+      if (!existsSync(path)) throw new Error(`The package ${name} has no ${file}`);
+    }
+  }
 }
 
 function checkTypes(): void {
